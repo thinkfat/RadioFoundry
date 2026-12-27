@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 The RadioFoundry Authors
+#if defined(RFOUNDRY_CODEC2_BENCH)
+#include <stddef.h>
+#include <string.h>
+
+#include "app/rtos_static.h"
+#include "board.h"
+#include "codec2/codec2_3200.h"
+#include "codec2_bench_frames.h"
+#include "debuglink/debuglink_proto.h"
+#include "hal_time.h"
+#include "radio/radio.h"
+#include "radio/tx_limit.h"
+
+#define FRAMES (sizeof(fixture) / sizeof(fixture[0]))
+#define STACK_WORDS 1280
+#define FRAME_US (AUDIO_BLOCK_MS * 1000u)
+
+enum { BENCH_IDLE, BENCH_TIMING, BENCH_PLAYING, BENCH_DONE, BENCH_FAILED };
+
+static TaskHandle_t task;
+static volatile uint8_t state;
+static codec2_3200_decoder_t decoder;
+static int16_t pcm[FRAMES][CODEC2_3200_SAMPLES];
+static uint32_t frames, min_us, max_us, total_us, late_frames, stack_free;
+static volatile uint32_t played, gaps, max_callback_us, last_callback_us;
+static bool ready;
+
+static void decode(void)
+{
+	codec2_3200_decoder_reset(&decoder);
+	frames = max_us = total_us = late_frames = 0;
+	min_us = UINT32_MAX;
+	for (unsigned i = 0; i < FRAMES; i++) {
+		uint32_t start = hal_micros();
+		codec2_3200_decode(&decoder, fixture[i], pcm[i]);
+		uint32_t elapsed = hal_micros() - start;
+		min_us = elapsed < min_us ? elapsed : min_us;
+		max_us = elapsed > max_us ? elapsed : max_us;
+		total_us += elapsed;
+		late_frames += elapsed >= FRAME_US;
+		frames++;
+		vTaskDelay(1);
+	}
+	ready = true;
+}
+
+static void play_block(const int16_t *mic, int16_t *speaker, void *ctx)
+{
+	(void)mic;
+	(void)ctx;
+	uint32_t now = hal_micros();
+	if (played < FRAMES) {
+		if (played != 0) {
+			uint32_t elapsed = now - last_callback_us;
+			if (elapsed > max_callback_us)
+				max_callback_us = elapsed;
+			gaps += elapsed > FRAME_US + FRAME_US / 2;
+		}
+		last_callback_us = now;
+		memcpy(speaker, pcm[played], sizeof pcm[0]);
+		played++;
+	} else {
+		memset(speaker, 0, sizeof pcm[0]);
+	}
+}
+
+static bool play(void)
+{
+	const hal_audio_t *audio = board.audio;
+	played = gaps = max_callback_us = last_callback_us = 0;
+	if (!audio->start(play_block, NULL))
+		return false;
+
+	audio->speaker_pcm(true);
+	uint32_t start = hal_millis();
+	while (played < FRAMES && hal_millis() - start < FRAMES * AUDIO_BLOCK_MS + 1000u) {
+		vTaskDelay(pdMS_TO_TICKS(5));
+	}
+	// The driver can still have the final block in its speaker queue.
+	vTaskDelay(pdMS_TO_TICKS(60));
+	audio->speaker_pcm(false);
+	audio->stop();
+	return played == FRAMES;
+}
+
+static void codec2_bench_task(void *arg)
+{
+	(void)arg;
+	for (;;) {
+		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+		bool ok = true;
+		if (state == BENCH_TIMING)
+			decode();
+		else
+			ok = play();
+		stack_free = uxTaskGetStackHighWaterMark(NULL) * sizeof(StackType_t);
+		taskENTER_CRITICAL();
+		state = ok ? BENCH_DONE : BENCH_FAILED;
+		taskEXIT_CRITICAL();
+	}
+}
+
+static uint8_t start(uint8_t playback)
+{
+	tx_limit_info_t tx;
+	tx_limit_get(&tx, NULL, 0);
+	if (!tx.block || radio_get_state() != RS_IDLE)
+		return DL_ST_REFUSED;
+	if (state == BENCH_TIMING || state == BENCH_PLAYING)
+		return DL_ST_BUSY;
+	if (playback && (!ready || !board.audio || !board.audio->start || !board.audio->stop ||
+			 !board.audio->speaker_pcm))
+		return DL_ST_UNAVAILABLE;
+	if (!task)
+		RTOS_TASK(codec2_bench_task, "codec2", STACK_WORDS, NULL, tskIDLE_PRIORITY + 1, &task);
+	if (!playback)
+		played = gaps = max_callback_us = 0;
+	state = playback ? BENCH_PLAYING : BENCH_TIMING;
+	xTaskNotifyGive(task);
+	return DL_ST_OK;
+}
+
+size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size_t cap)
+{
+	if (req[0] == DL_PROBE_OP_CODEC2_START) {
+		out[0] = len == 2 && req[1] <= 1u ? start(req[1]) : DL_ST_BAD_ARG;
+		return 1;
+	}
+	if (len != 1 || cap < 50) {
+		out[0] = DL_ST_BAD_ARG;
+		return 1;
+	}
+	out[0] = DL_ST_OK;
+	out[1] = state;
+	uint32_t results[12] = { 0 };
+	if (state == BENCH_DONE || state == BENCH_FAILED) {
+		results[0] = frames;
+		results[1] = min_us;
+		results[2] = max_us;
+		results[3] = total_us;
+		results[4] = late_frames;
+		results[5] = stack_free;
+		results[6] = played;
+		results[7] = gaps;
+		results[8] = max_callback_us;
+		results[9] = decoder.spectrum_us;
+		results[10] = decoder.harmonics_us;
+		results[11] = decoder.synthesis_us;
+	}
+	for (unsigned i = 0; i < sizeof results / sizeof results[0]; i++) {
+		for (unsigned j = 0; j < 4; j++) {
+			out[2 + 4 * i + j] = (uint8_t)(results[i] >> (8u * j));
+		}
+	}
+	return 50;
+}
+#endif

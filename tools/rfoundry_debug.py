@@ -215,6 +215,7 @@ STORAGE_OP_INFO, STORAGE_OP_READ, STORAGE_OP_CLAIM = range(3)
 AUDIO_PROBE = 0x10
 (PROBE_STATUS, PROBE_REG_READ, PROBE_REG_WRITE, PROBE_START, PROBE_STOP, PROBE_SAMPLES, PROBE_RAM_READ,
  PROBE_RAM_WRITE, PROBE_WATCH, PROBE_MUSIC, PROBE_MOD, PROBE_RAMFEED, PROBE_PIN_TONE, PROBE_PIN_SCAN, PROBE_PIN_PWM) = range(15)
+PROBE_CODEC2_START, PROBE_CODEC2_RESULT = 15, 16
 PROBE_RAM_CHUNK = 56          # bytes per RAM_WRITE request (request payload 64: op, page, address, data)
 PROBE_RAM_READ_MAX = 1000
 PROBE_NO_RAM = 0xFFFF
@@ -689,6 +690,17 @@ class DebugLink:
                 "ranges": {"settings": (sa, ss), "journal": (ja, js), "calibration": (ca, cs)}}
 
     # ── audio probe (CONFIG_AUDIO_PROBE, docs/spec/debuglink.md 3.14) ──
+    def probe_codec2_start(self, play=False):
+        self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_START, int(play))))
+
+    def probe_codec2_result(self):
+        _, data = self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_RESULT,)))
+        fields = ("state", "frames", "min_us", "max_us", "total_us", "late_frames", "stack_free",
+                  "played_frames", "callback_gaps", "max_callback_us", "spectrum_us", "harmonics_us", "synthesis_us")
+        fmt = "<B9I" if len(data) == 37 else "<B12I"
+        values = struct.unpack(fmt, data)
+        return dict(zip(fields[:len(values)], values, strict=True))
+
     def probe_status(self):
         """Levels of the last PCM block on both I2S channels (peak, RMS and peak since start, full scale 32767)."""
         _, r = self.request(AUDIO_PROBE, bytes([PROBE_STATUS]))

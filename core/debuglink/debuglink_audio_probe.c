@@ -24,6 +24,10 @@
 
 #if CONFIG_AUDIO_PROBE
 
+#if defined(RFOUNDRY_CODEC2_BENCH)
+size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size_t cap);
+#endif
+
 enum {
 	PROBE_OP_STATUS		= DL_PROBE_OP_STATUS,	// -> running u8, blocks u32, then per channel L, R: peak u16, rms u16, peak_max u16
 	PROBE_OP_REG_READ	= DL_PROBE_OP_REG_READ,	// page u8, reg u8 -> value u8
@@ -473,6 +477,16 @@ size_t debuglink_cmd_audio_probe(const uint8_t *req, uint16_t len, uint8_t *out,
 		out[0] = DL_ST_BAD_ARG;
 		return 1;
 	}
+#if defined(RFOUNDRY_CODEC2_BENCH)
+	if (req[0] == DL_PROBE_OP_CODEC2_START || req[0] == DL_PROBE_OP_CODEC2_RESULT) {
+		if (req[0] == DL_PROBE_OP_CODEC2_START && len == 2 && req[1] == 1 &&
+		    (probing || voice_owner() != 0)) {
+			out[0] = DL_ST_BUSY;
+			return 1;
+		}
+		return debuglink_codec2_bench(req, len, out, cap);
+	}
+#endif
 	if (tap == NULL) {
 		out[0] = DL_ST_UNAVAILABLE;
 		return 1;

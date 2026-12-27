@@ -163,6 +163,14 @@ endif
 ifeq ($(CONFIG_DEBUGLINK),y)
 CORE_DIRS += core/debuglink
 endif
+# A local raw Codec 2 3200 speech fixture opts a bench build into the decoder test.
+ifneq ($(CODEC2_BENCH_FRAMES),)
+ifneq ($(CONFIG_AUDIO_PROBE),y)
+$(error CODEC2_BENCH_FRAMES needs BENCH_DIAG, DEBUGLINK and DMR)
+endif
+CORE_DIRS += core/codec2
+MCU_DEFS += -DRFOUNDRY_CODEC2_BENCH=1
+endif
 ifeq ($(CONFIG_STUB_ENTRY),y)
 CORE_DIRS += core/stubentry
 endif
@@ -220,6 +228,10 @@ endif
 APP_DIRS := $(CORE_DIRS) $(PLATFORM_DIRS) $(BOARD_DIRS)
 # Sorted: the link order steers LTO's code, and $(wildcard)'s order depends on the make (gotchas 13.10)
 APP_SRC := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.c)))
+ifneq ($(CODEC2_BENCH_FRAMES),)
+CODEC2_DSP := core/mbe/mbe_dsp.c core/mbe/mbe_tab.c
+APP_SRC += $(filter-out $(APP_SRC),$(CODEC2_DSP))
+endif
 APP_ASM := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.S)))
 # A board's steps in its BL2 (boot/stage_board.h) build into the stage only
 APP_SRC := $(filter-out $(BOOT_BOARD_SRC),$(APP_SRC))
@@ -620,6 +632,12 @@ $(TR_USED): $(BUILD)/%.tr: %.c
 $(BUILD)/gen/lang_tables.h: $(TR_USED) $(wildcard core/ui/lang/*.po) tools/i18n.py
 	@python3 tools/i18n.py --gen $@ --used $(TR_USED) > /dev/null && touch $@
 $(BUILD)/core/ui/i18n.o: $(BUILD)/gen/lang_tables.h
+ifneq ($(CODEC2_BENCH_FRAMES),)
+$(BUILD)/gen/codec2_bench_frames.h: $(CODEC2_BENCH_FRAMES) tools/codec2_bench_fixture.py
+	@mkdir -p $(dir $@)
+	@python3 tools/codec2_bench_fixture.py "$<" "$@"
+$(BUILD)/core/debuglink/debuglink_codec2_bench.o $(BUILD)/core/debuglink/debuglink_codec2_bench.tr: $(BUILD)/gen/codec2_bench_frames.h
+endif
 # A third-party source missing here comes from RFOUNDRY_THIRD_PARTY through vpath (platform/third_party.mk)
 $(BUILD)/third_party/%.o: third_party/%.c
 	@mkdir -p $(dir $@)
