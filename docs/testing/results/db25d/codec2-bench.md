@@ -1,0 +1,52 @@
+<!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+
+# DB25-D PRO Codec 2 bench test
+
+## Initial decoder
+
+The timed decoder ran on the C-SKY soft-float build from the Codec 2 worktree. DebugLink started the job over the
+programming cable with the RAM-only TX limit set to block. The input was 104 consecutive Codec 2 3200 frames encoded
+from the repository's `test_transmission.pcm` synthesized speech by an external reference encoder.
+
+| Measurement | Result |
+|---|---:|
+| Frames decoded | 104 |
+| Decode time, minimum | 218.311 ms |
+| Decode time, mean | 328.526 ms |
+| Decode time, maximum | 520.256 ms |
+| Frames at or above 20 ms | 104 |
+| Minimum free stack on the benchmark task | 920 bytes |
+| Predecoded speaker blocks played | 104 |
+| Longest interval between speaker callbacks | 20.054 ms |
+| Speaker callback gaps over 30 ms | 0 |
+| Change in the modem's speaker queue underrun counter | 0 |
+
+The timing pass measured the floating-point reference decoder with the speaker off. The playback pass switched
+temporarily to idle FM and fed the predecoded samples to the speaker path. Playback continuity measures the PCM path.
+The owner reported that the speech was clearly audible, with no clarity problems.
+
+Real-time decoding needs a faster synthesis implementation before those measurements can be combined.
+
+The build option and command replies are documented in [DebugLink](../../../spec/debuglink.md#314-audio_probe).
+
+## Decoder optimization
+
+Every run used the same 104-frame fixture and the same TX-blocked setup. The benchmark task timed the work
+on the radio. The host started the test and read its results.
+
+| Build | Spectrum mean | Harmonics mean | Synthesis mean | Decode mean | Decode maximum | Late frames |
+|---|---:|---:|---:|---:|---:|---:|
+| Profiled floating-point reference | 157.93 ms | 52.81 ms | 116.57 ms | 334.56 ms | 520.67 ms | 104 |
+| Fixed-point forward FFT | 10.71 ms | 51.89 ms | 116.08 ms | 186.52 ms | 364.23 ms | 104 |
+| Forward and inverse FFTs | 4.56 ms | 23.59 ms | 1.98 ms | 30.79 ms | 53.59 ms | 104 |
+| FFTs and fixed-point harmonic preparation | 4.27 ms | 1.95 ms | 1.77 ms | 8.73 ms | 18.89 ms | 0 |
+| FFTs and fixed-point harmonic preparation, repeat | 4.42 ms | 2.07 ms | 2.10 ms | 9.15 ms | 17.55 ms | 0 |
+
+With both FFTs, the harmonic preparation stage includes the power calculation across the bins. The final
+build uses fixed-point reciprocals, gain and phase for that stage. Both runs met the 20 ms decode deadline.
+The benchmark task had at least 1,480 bytes of free stack on its 5,120-byte stack. These measurements cover an
+idle modem, with playback tested separately.
+
+Speaker playback of the final build delivered all 104 predecoded blocks. The longest interval between
+callbacks was 20.046 ms, with zero callback gaps over 30 ms and no change in the speaker underrun counter.
