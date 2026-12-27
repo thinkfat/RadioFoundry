@@ -194,6 +194,15 @@ TESTS   += nxdnEngineTestNxdnRx
 nxdnEngineTestNxdnRx: nxdnEngineTest.c $(CORE)/air/air_softmodem.h $(CORE)/config.h $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
 	$(CC) $(CFLAGS) -DCONFIG_DMR=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DAIR_SOFTMODEM_NXDN_RX=1 -DWANT_NXDN_RX -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
 
+TESTS   += codec2Test codec2TestReference
+CODEC2 := $(CORE)/codec2/codec2_3200.c
+CODEC2_HEADERS := $(CORE)/codec2/codec2_3200.h $(CORE)/mbe/mbe_dsp.h
+codec2Test: codec2Test.c $(CODEC2) $(CORE)/mbe/mbe_dsp.c $(CORE)/mbe/mbe_tab.c $(CODEC2_HEADERS) $(CORE)/dsp/fxp.h
+	$(CC) $(CFLAGS) -Wshadow -Wdouble-promotion -o $@ $(filter %.c,$^) -lm
+
+codec2TestReference: codec2Test.c $(CODEC2) $(CODEC2_HEADERS)
+	$(CC) $(CFLAGS) -Wshadow -Wdouble-promotion -DCODEC2_3200_REFERENCE -o $@ $(filter %.c,$^) -lm
+
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
 MBE     := $(filter-out $(MBE2400),$(wildcard $(CORE)/mbe/*.c))
@@ -339,6 +348,8 @@ run: $(TESTS)
 	$(PYTHON) -I p25PatternTest.py
 	./flatfillTest
 	./fxpTest
+	./codec2Test
+	./codec2TestReference
 	./mbeTest > mbeTest.out || { cat mbeTest.out; exit 1; }; tail -1 mbeTest.out
 	./imbeEncTest > imbeEncTest.out || { cat imbeEncTest.out; exit 1; }; tail -1 imbeEncTest.out
 	./mbe2400Test > mbe2400Test.out || { cat mbe2400Test.out; exit 1; }; tail -1 mbe2400Test.out
