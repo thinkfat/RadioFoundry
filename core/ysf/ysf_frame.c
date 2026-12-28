@@ -12,23 +12,6 @@
 
 const uint8_t ysf_sync[5] = { 0xD4, 0x71, 0xC9, 0x63, 0x4D };
 
-// ── Frame bits and their soft values ──
-// A frame bit's soft value (conv.h: positive says 1). A dibit's first bit is its sign (1 for -1 and -3), the second
-// its size (1 for the outer levels). Without soft values, every bit the same size
-static int8_t fbit_soft(const uint8_t *hard, const int8_t *soft, uint16_t j)
-{
-	int v;
-
-	if (!soft)
-		return air_bit_get(hard, j) ? 32 : -32;
-	v = soft[j >> 1];
-	if (j & 1)
-		v = (v < 0 ? -v : v) - 2 * AIR_SOFT_OUTER / 3;
-	else
-		v = -v;
-	return (int8_t)(v > 127 ? 127 : v < -127 ? -127 : v);
-}
-
 // ── Whitening (ysf.md 3.3): x^9 + x^5 + 1, each output the XOR of the outputs 5 and 9 before it; the first nine
 // are 1 0 0 1 0 0 1 1 1 ──
 #define PN_SEED		0x127u	// the first nine outputs, the first in bit 8
@@ -112,8 +95,8 @@ static int chan_get(const chan_t *c, const uint8_t *hard, const int8_t *soft, ys
 	for (uint16_t i = 0; i < n; i++) {
 		uint16_t s = chan_sym(c, chan_pos(c, i));
 
-		w->soft[2 * i] = fbit_soft(hard, soft, (uint16_t)(2 * s));
-		w->soft[2 * i + 1] = fbit_soft(hard, soft, (uint16_t)(2 * s + 1));
+		w->soft[2 * i] = air_bit_soft(hard, soft, (uint16_t)(2 * s));
+		w->soft[2 * i + 1] = air_bit_soft(hard, soft, (uint16_t)(2 * s + 1));
 	}
 	return fec_conv_decode(&code, w->soft, (uint16_t)(20 * c->cols), w->dec, out);
 }
@@ -286,7 +269,7 @@ int ysf_vch_get(const uint8_t *hard, const int8_t *soft, uint8_t n, uint8_t bits
 
 	// Soft values in sent order, the whitening undone by turning the sign
 	for (uint16_t i = 0; i < VCH_BITS; i++) {
-		int s = fbit_soft(hard, soft, vch_bit(n, i));
+		int s = air_bit_soft(hard, soft, vch_bit(n, i));
 
 		v[i] = (int8_t)(pn_next(&r) ? -s : s);
 	}

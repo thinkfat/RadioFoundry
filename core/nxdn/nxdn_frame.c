@@ -45,22 +45,12 @@ static void fbit_put(uint8_t *frame, uint16_t j, uint8_t b)
 	air_sym_put(frame, s, d);
 }
 
-// Frame bit j as a soft value (conv.h: positive 1): the high bit from the sign, the low bit from the size (outer
-// symbols are 1). Without soft values, every bit the same size (hard decisions)
+// Frame bit j as a soft value (air_bit_soft) with the scrambling, which flips a dibit's sign bit, undone
 static int8_t fbit_soft(const uint8_t *hard, const int8_t *soft, uint16_t j)
 {
-	uint16_t s = (uint16_t)(j >> 1);
-	int v;
+	int8_t v = air_bit_soft(hard, soft, j);
 
-	if (!soft)
-		return fbit_get(hard, j) ? 32 : -32;
-	v = soft[s];
-	if (j & 1) {
-		v = (v < 0 ? -v : v) - 2 * AIR_SOFT_OUTER / 3;
-	} else {
-		v = nxdn_pn(s) ? v : -v;
-	}
-	return (int8_t)(v > 127 ? 127 : v < -127 ? -127 : v);
+	return !(j & 1) && nxdn_pn((uint16_t)(j >> 1)) ? (int8_t)-v : v;
 }
 
 static uint8_t bit_get(const uint8_t *p, uint16_t i)

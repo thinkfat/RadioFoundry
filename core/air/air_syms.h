@@ -6,6 +6,8 @@
 
 #include <stdint.h>
 
+#include "../../hal/hal_air.h"
+
 static inline __attribute__((hot)) uint8_t air_sym_get(const uint8_t *p, uint16_t i)
 {
 	return (uint8_t)((p[i >> 2] >> (6 - 2 * (i & 3))) & 3);
@@ -44,6 +46,23 @@ static inline void air_bit_put(uint8_t *p, uint16_t i, uint8_t bit)
 	uint8_t m = (uint8_t)(0x80u >> (i & 7));
 
 	p[i >> 3] = (uint8_t)(bit ? (p[i >> 3] | m) : (p[i >> 3] & ~m));
+}
+
+// Frame bit i as a soft value (core/fec/conv.h: positive says 1). A dibit's first bit is its sign (1 for -1 and -3),
+// the second its size (1 for the outer levels). soft: one value per symbol (AIR_SOFT_OUTER at +3), or NULL for every
+// bit the same size (hard decisions)
+static inline int8_t air_bit_soft(const uint8_t *hard, const int8_t *soft, uint16_t i)
+{
+	int v;
+
+	if (!soft)
+		return air_bit_get(hard, i) ? 32 : -32;
+	v = soft[i >> 1];
+	if (i & 1)
+		v = (v < 0 ? -v : v) - 2 * AIR_SOFT_OUTER / 3;
+	else
+		v = -v;
+	return (int8_t)(v > 127 ? 127 : v < -127 ? -127 : v);
 }
 
 #endif
