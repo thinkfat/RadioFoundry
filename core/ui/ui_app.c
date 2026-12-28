@@ -374,10 +374,10 @@ static uint8_t recent_n;
 #if CONFIG_DMR
 static uint32_t recent_seen_ms;
 static bool recent_tx;
-#if CONFIG_YSF
-static char recent_ysf_src[RADIO_YSF_CALL_LEN + 1];	// the caller heard now, in the list (or our own, left out)
-static bool recent_ysf_own;	// ... it is our own
-static bool recent_ysf_open;	// a YSF call is heard, its callsign not yet known
+#if CONFIG_AIR_CALLSIGN
+static char recent_call_src[CODEPLUG_NAME_LEN + 1];	// the caller heard now, in the list (or our own, left out)
+static bool recent_call_own;	// ... it is our own
+static bool recent_call_open;	// a call is heard, its callsign not yet known
 #endif
 #endif
 
@@ -391,10 +391,10 @@ static void recent_add(const ui_recent_t *r)
 	uint8_t i;
 	for (i = 0; i < recent_n; i++)
 		if (recent[i].src == r->src && recent[i].dst == r->dst && recent[i].out == r->out &&
-		    ui_recent_ysf(&recent[i]) == ui_recent_ysf(r) && (!ui_recent_ysf(r) || strcmp(recent[i].name, r->name) == 0))
+		    ui_recent_call(&recent[i]) == ui_recent_call(r) && (!ui_recent_call(r) || strcmp(recent[i].name, r->name) == 0))
 			break;
-	ui_recent_t was = { 0 };	// a YSF caller's last position stays with its entry
-	if (i < recent_n && ui_recent_ysf(r))
+	ui_recent_t was = { 0 };	// a caller's last position stays with its entry
+	if (i < recent_n && ui_recent_call(r))
 		was = recent[i];
 	if (i == recent_n && recent_n < UI_RECENT_MAX)
 		recent_n++;
@@ -439,6 +439,102 @@ static void recent_gps(ui_recent_t *r, const radio_dmr_call_t *c)
 	r->gps_bearing = c->gps_bearing;
 }
 
+#if CONFIG_AIR_CALLSIGN
+// The call heard in a mode that names its caller by callsign
+typedef struct {
+	const char *src;	// "" not known yet
+	bool rx, own, sure;	// sure: own is settled
+	bool range;
+	uint8_t sub;
+	uint16_t bearing;
+	uint32_t dist_m;
+} heard_call_t;
+
+static void heard_call(const radio_view_t *v, heard_call_t *c)
+{
+	memset(c, 0, sizeof *c);
+	c->src = "";
+#if CONFIG_M17
+	if (v->ch.mode == RADIO_MODE_M17) {
+		c->src = v->m17.src;
+		c->rx = (v->m17.flags & RADIO_M17_RX) != 0;
+		c->sub = UI_CALL_PLAIN;
+		c->sure = true;
+		if (strcmp(recent_call_src, c->src) == 0) {
+			c->own = recent_call_own;
+		} else if (c->rx || recent_call_open) {	// a new caller only: this reads the codeplug
+			char own[RADIO_M17_ADDR_LEN + 1];
+			ui_svc_m17_callsign(own);
+			c->own = own[0] && strcmp(own, c->src) == 0;
+		}
+		return;
+	}
+#endif
+#if CONFIG_YSF
+	const radio_ysf_view_t *y = &v->ysf;
+	c->src = y->src;
+	c->rx = (y->flags & RADIO_YSF_RX) != 0;
+	c->own = y->own;
+	c->sure = y->src_rid[0] != 0;
+	c->sub = radio_ysf_sub(y);
+	c->range = y->gps_range;
+	c->dist_m = y->gps_dist_m;
+	c->bearing = y->gps_bearing;
+#endif
+}
+
+// In once its callsign is known (from the header, or later from the data beside the voice), then kept fresh
+static void recent_call(const radio_view_t *v)
+{
+	heard_call_t c;
+	heard_call(v, &c);
+	// (a VW call joined late names its caller at its end only: the view's after it)
+	if ((c.rx || recent_call_open) && c.src[0]) {
+		// Another caller is another entry, also when the reception goes on from one to the next
+		if (strcmp(recent_call_src, c.src) != 0) {
+			// Our own call coming back (a hotspot's echo) stays out, as DMR's own ID; on YSF another radio with
+			// our callsign doesn't, once its radio ID is in
+			if (!c.own || c.sure) {
+				str_copy(recent_call_src, sizeof recent_call_src, c.src);
+				recent_call_own = c.own;
+			}
+			if (!c.own) {
+				ui_recent_t r;
+				memset(&r, 0, sizeof r);
+				r.call = true;
+				r.call_sub = c.sub;
+				r.ms = now;
+				str_copy(r.name, sizeof r.name, c.src);
+				recent_add(&r);
+				str_copy(ui_st.call_last, sizeof ui_st.call_last, c.src);
+				ui_st.call_last_ms = now;
+				ui_st.call_last_mode = v->ch.mode;
+				ui_st.call_last_sub = r.call_sub;
+				ui_st.call_last_range = false;
+			}
+		} else if (!recent_call_own && recent_n && recent[0].call && strcmp(recent[0].name, c.src) == 0) {
+			recent[0].ms = now;
+			ui_st.call_last_ms = now;
+		}
+	}
+	// Its distance: a call without a position clears the one Home shows, Recent keeps its last
+	if (c.rx && !c.own && recent_n && recent[0].call && strcmp(recent[0].name, c.src) == 0) {
+		ui_st.call_last_sub = recent[0].call_sub = c.sub;
+		ui_st.call_last_range = c.range;
+		ui_st.call_last_m = c.dist_m;
+		ui_st.call_last_bearing = c.bearing;
+		if (c.range) {
+			recent[0].gps_range = true;
+			recent[0].gps_dist_m = c.dist_m;
+			recent[0].gps_bearing = c.bearing;
+		}
+	}
+	if (!c.rx)
+		recent_call_src[0] = 0;
+	recent_call_open = c.rx && !c.src[0];
+}
+#endif
+
 static void recent_update(const radio_view_t *v)
 {
 	const radio_dmr_view_t *d = &v->dmr;
@@ -461,51 +557,8 @@ static void recent_update(const radio_view_t *v)
 			recent_gps(&recent[0], &d->last);
 		}
 	}
-#if CONFIG_YSF
-	// A YSF call: in once its callsign is known (from the header, or later from the DCH), then kept fresh
-	const radio_ysf_view_t *y = &v->ysf;
-	// (a VW call joined late names its caller at its end only: the view's after it)
-	if (((y->flags & RADIO_YSF_RX) || recent_ysf_open) && y->src[0]) {
-		// Another caller is another entry, also when the reception goes on from one to the next
-		if (strcmp(recent_ysf_src, y->src) != 0) {
-			// Our own call coming back (a hotspot's echo) stays out, as DMR's own ID; another radio with our
-			// callsign doesn't, once its radio ID is in
-			if (!y->own || y->src_rid[0]) {
-				str_copy(recent_ysf_src, sizeof recent_ysf_src, y->src);
-				recent_ysf_own = y->own;
-			}
-			if (!y->own) {
-				ui_recent_t r;
-				memset(&r, 0, sizeof r);
-				r.ysf = true;
-				r.ysf_sub = radio_ysf_sub(y);
-				r.ms = now;
-				str_copy(r.name, sizeof r.name, y->src);
-				recent_add(&r);
-				str_copy(ui_st.ysf_last, sizeof ui_st.ysf_last, y->src);
-				ui_st.ysf_last_ms = now;
-				ui_st.ysf_last_sub = r.ysf_sub;
-			}
-		} else if (!recent_ysf_own && recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
-			recent[0].ms = now;
-			ui_st.ysf_last_ms = now;
-		}
-	}
-	// Its distance: a call without a position clears the one Home shows, Recent keeps its last
-	if ((y->flags & RADIO_YSF_RX) && !y->own && recent_n && recent[0].ysf && strcmp(recent[0].name, y->src) == 0) {
-		ui_st.ysf_last_sub = recent[0].ysf_sub = radio_ysf_sub(y);
-		ui_st.ysf_last_range = y->gps_range;
-		ui_st.ysf_last_m = y->gps_dist_m;
-		ui_st.ysf_last_bearing = y->gps_bearing;
-		if (y->gps_range) {
-			recent[0].gps_range = true;
-			recent[0].gps_dist_m = y->gps_dist_m;
-			recent[0].gps_bearing = y->gps_bearing;
-		}
-	}
-	if (!(y->flags & RADIO_YSF_RX))
-		recent_ysf_src[0] = 0;
-	recent_ysf_open = (y->flags & RADIO_YSF_RX) && !y->src[0];
+#if CONFIG_AIR_CALLSIGN
+	recent_call(v);
 #endif
 	bool tx = v->state == RS_TX && d->active;
 	if (tx && !recent_tx && d->target_id != 0) {
@@ -618,7 +671,7 @@ static bool caller_target(ui_target_t *t)
 	}
 #endif
 	for (uint8_t i = 0; i < recent_n; i++) {
-		if (!recent[i].out && !ui_recent_ysf(&recent[i])) {
+		if (!recent[i].out && !ui_recent_call(&recent[i])) {
 			ui_recent_target(&recent[i], t);
 			return true;
 		}
@@ -1468,8 +1521,17 @@ static void quick_change(uint8_t kind, int8_t dir)
 #if CONFIG_YSF
 	case QT_DGID:
 	case QT_RX_DGID: {
-		int g = ui_st.dgid_edit + dir;
-		ui_st.dgid_edit = (uint8_t)(g < 0 ? 99 : g > 99 ? 0 : g);
+		int g = ui_st.code_edit + dir;
+		ui_st.code_edit = (uint8_t)(g < 0 ? 99 : g > 99 ? 0 : g);
+		break;
+	}
+#endif
+#if CONFIG_M17
+	case QT_M17_RX_CAN:
+	case QT_M17_TX_CAN: {
+		int top = ui_quick_kind(ui_st.quick_focus, view) == QT_M17_RX_CAN ? UI_CAN_ANY : RADIO_M17_CAN_MAX;
+		int c = ui_st.code_edit + dir;
+		ui_st.code_edit = (uint8_t)(c < 0 ? top : c > top ? 0 : c);
 		break;
 	}
 #endif
@@ -1508,9 +1570,20 @@ static void quick_close_editor(void)
 		ui_svc_setting_set(UI_SET_BRIGHTNESS, ui_st.brightness);
 #if CONFIG_YSF
 	if (kind == QT_DGID && ui_st.quick_edit)
-		(void)ui_svc_ysf_set(ui_st.dgid_edit, view->ysf.rx_dgid, view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
+		(void)ui_svc_ysf_set(ui_st.code_edit, view->ysf.rx_dgid, view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
 	if (kind == QT_RX_DGID && ui_st.quick_edit)
-		(void)ui_svc_ysf_set(view->ysf.tx_dgid, ui_st.dgid_edit, view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
+		(void)ui_svc_ysf_set(view->ysf.tx_dgid, ui_st.code_edit, view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
+#endif
+#if CONFIG_M17
+	if ((kind == QT_M17_RX_CAN || kind == QT_M17_TX_CAN) && ui_st.quick_edit) {
+		m17_chan_t c;
+		ui_menus_m17_now(&c);
+		if (kind == QT_M17_TX_CAN)
+			c.tx_can = ui_st.code_edit;
+		else
+			c.rx_can = ui_st.code_edit == UI_CAN_ANY ? RADIO_M17_CAN_ANY : ui_st.code_edit;
+		(void)ui_svc_m17_set(&c, view->vfo ? 0 : view->channel_number);
+	}
 #endif
 	ui_st.quick_edit = false;
 }
@@ -1526,6 +1599,7 @@ static void quick_unavailable(uint8_t kind)
 			view->ch.mode == RADIO_MODE_P25 ? TR(QUICK_WHY_FM_ONLY_P25_CHANNEL, "FM only: this is a P25 channel") :
 			view->ch.mode == RADIO_MODE_NXDN ? TR(QUICK_WHY_FM_ONLY_NXDN_CHANNEL, "FM only: this is NXDN") :
 			view->ch.mode == RADIO_MODE_YSF ? TR(QUICK_WHY_FM_ONLY_YSF_CHANNEL, "FM only: this is YSF") :
+			view->ch.mode == RADIO_MODE_M17 ? TR(QUICK_WHY_FM_ONLY_M17_CHANNEL, "FM only: this is M17") :
 			TR(WHY_NOT_IN_BUILD, "Not in this build"));
 		break;
 	case QT_PRIVACY: ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build")); break;
@@ -1619,16 +1693,19 @@ static void quick_activate(int tile)
 		ui_st.quick_edit = true;	// the hint row says what Up / Down and the digits do
 		break;
 	case QT_MODE: {
-		// FM, DMR, P25, NXDN, YSF in turn: the air modes where the board runs them (the view may change at once:
-		// the host simulator)
+		// In turn, the air modes where the board runs them (the view may change at once: the host simulator)
+		static const struct { uint8_t mode; uint32_t feat; } modes[] = {
+			{ RADIO_MODE_FM, 0 }, { RADIO_MODE_DMR, 0 }, { RADIO_MODE_P25, UI_FEAT_P25 },
+			{ RADIO_MODE_NXDN, UI_FEAT_NXDN }, { RADIO_MODE_YSF, UI_FEAT_YSF }, { RADIO_MODE_M17, UI_FEAT_M17 },
+		};
 		uint32_t feat = ui_svc_features();
-		bool p25 = (feat & UI_FEAT_P25) != 0, nxdn = (feat & UI_FEAT_NXDN) != 0, ysf = (feat & UI_FEAT_YSF) != 0;
-		uint8_t m = view->ch.mode;
-		uint8_t to = m == RADIO_MODE_FM ? RADIO_MODE_DMR :
-			m == RADIO_MODE_DMR && p25 ? RADIO_MODE_P25 :
-			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25) && nxdn ? RADIO_MODE_NXDN :
-			(m == RADIO_MODE_DMR || m == RADIO_MODE_P25 || m == RADIO_MODE_NXDN) && ysf ? RADIO_MODE_YSF :
-			RADIO_MODE_FM;
+		uint8_t n = 0;
+		while (n < sizeof modes / sizeof modes[0] - 1u && modes[n].mode != view->ch.mode)
+			n++;
+		do
+			n = (uint8_t)((n + 1u) % (sizeof modes / sizeof modes[0]));
+		while ((feat & modes[n].feat) != modes[n].feat);
+		uint8_t to = modes[n].mode;
 		static char msg[12];	// the toast keeps the pointer
 		sbuf_t b;
 		if (to != RADIO_MODE_FM && (view->am || view->bcast)) {
@@ -1688,7 +1765,7 @@ static void quick_activate(int tile)
 #if CONFIG_YSF
 	case QT_DGID:
 	case QT_RX_DGID:
-		ui_st.dgid_edit = kind == QT_DGID ? view->ysf.tx_dgid : view->ysf.rx_dgid;
+		ui_st.code_edit = kind == QT_DGID ? view->ysf.tx_dgid : view->ysf.rx_dgid;
 		ui_st.quick_edit = true;
 		break;
 	case QT_YSF_GPS: {
@@ -1700,6 +1777,21 @@ static void quick_activate(int tile)
 	}
 	case QT_YSF_VOICE:
 		(void)ui_svc_ysf_set(view->ysf.tx_dgid, view->ysf.rx_dgid, !view->ysf.tx_vw, view->vfo ? 0 : view->channel_number);
+		break;
+#endif
+#if CONFIG_M17
+	case QT_M17_RX_CAN:
+	case QT_M17_TX_CAN:
+		ui_st.code_edit = kind == QT_M17_TX_CAN ? view->m17.tx_can :
+			view->m17.rx_can > RADIO_M17_CAN_MAX ? UI_CAN_ANY : view->m17.rx_can;
+		ui_st.quick_edit = true;
+		break;
+	case QT_M17_DST:
+#if CONFIG_CHANNEL_EDIT
+		ui_menus_m17_dst();
+#else
+		ui_toast(TR(WHY_TYPING_NOT_IN_BUILD, "Typing: not in this build"));
+#endif
 		break;
 #endif
 	case QT_HEAR_ALL:
@@ -1774,8 +1866,13 @@ bool ui_quick_key(const input_event_t *ev)
 			ui_st.cc_edit = (uint8_t)(ui_st.cc_edit < 2 && c <= 15 && ui_st.cc_edit != 0 ? c : d);
 #if CONFIG_YSF
 		} else if (ui_st.quick_edit && (kind == QT_DGID || kind == QT_RX_DGID)) {
-			int g = ui_st.dgid_edit * 10 + d;	// two digits; a third starts again
-			ui_st.dgid_edit = (uint8_t)(ui_st.dgid_edit != 0 && ui_st.dgid_edit < 10 && g <= 99 ? g : d);
+			int g = ui_st.code_edit * 10 + d;	// two digits; a third starts again
+			ui_st.code_edit = (uint8_t)(ui_st.code_edit != 0 && ui_st.code_edit < 10 && g <= 99 ? g : d);
+#endif
+#if CONFIG_M17
+		} else if (ui_st.quick_edit && (kind == QT_M17_RX_CAN || kind == QT_M17_TX_CAN)) {
+			int c = ui_st.code_edit * 10 + d;	// as a color code; Any is a step past 15
+			ui_st.code_edit = (uint8_t)(ui_st.code_edit != 0 && c <= RADIO_M17_CAN_MAX ? c : d);
 #endif
 		} else if (ui_st.quick_edit && kind == QT_BRIGHTNESS) {
 			ui_st.brightness = (uint8_t)(d == 0 ? 100 : d * 10);
@@ -2304,7 +2401,7 @@ static void call_back_key(void)
 {
 	for (uint8_t i = 0; i < ui_recent_count(); i++) {
 		const ui_recent_t *r = ui_recent_get(i);
-		if (r->out || ui_recent_ysf(r))
+		if (r->out || ui_recent_call(r))
 			continue;
 		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR) {
 			ui_toast(TR(HOME_WHY_CALL_BACK_DMR_ONLY, "Call back: DMR only"));

@@ -405,6 +405,10 @@
 #ifndef CONFIG_AIR
 #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
 #endif
+// Derived: a mode that names its caller, and us, by callsign (one callsign for all: docs/spec/m17-codeplug.md 1)
+#ifndef CONFIG_AIR_CALLSIGN
+#define CONFIG_AIR_CALLSIGN		(CONFIG_YSF || CONFIG_M17)
+#endif
 // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
 // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
 #ifndef CONFIG_P25_TRUNK

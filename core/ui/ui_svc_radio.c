@@ -38,6 +38,9 @@
 #if CONFIG_YSF
 #include "radio/radio_ysf.h"
 #endif
+#if CONFIG_M17
+#include "m17/m17_addr.h"
+#endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"
 #endif
@@ -217,10 +220,39 @@ bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan)
 	radio_req_ysf_settings(&s);
 	return true;
 }
+#endif
 
-void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
+#if CONFIG_M17
+void ui_svc_m17_callsign(char out[RADIO_M17_ADDR_LEN + 1])
 {
-	radio_ysf_callsign(out);
+	radio_m17_callsign(out);
+}
+
+bool ui_svc_m17_dst_ok(const char *dst)
+{
+	uint8_t a[M17_ADDR_BYTES];
+
+	return dst[0] == '\0' || m17_addr_encode(dst, a);
+}
+
+bool ui_svc_m17_set(const m17_chan_t *c, uint16_t chan)
+{
+	radio_m17_settings_t s;
+
+	if (c->tx_can > RADIO_M17_CAN_MAX || (c->rx_can > RADIO_M17_CAN_MAX && c->rx_can != RADIO_M17_CAN_ANY) ||
+	    !ui_svc_m17_dst_ok(c->dst))
+		return false;
+	radio_m17_settings(&s);
+	if (chan == 0) {
+		memcpy(s.dst, c->dst, sizeof s.dst);
+		s.rx_can = c->rx_can;
+		s.tx_can = c->tx_can;
+	} else {
+		s.temp_chan = chan;
+		s.temp = *c;
+	}
+	radio_req_m17_settings(&s);
+	return true;
 }
 #endif
 
@@ -228,7 +260,8 @@ void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
 bool ui_svc_mode(uint8_t mode)
 {
 	if (mode != RADIO_MODE_FM && mode != RADIO_MODE_DMR && !(mode == RADIO_MODE_P25 && CONFIG_P25) &&
-	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF)) {
+	    !(mode == RADIO_MODE_NXDN && CONFIG_NXDN) && !(mode == RADIO_MODE_YSF && CONFIG_YSF) &&
+	    !(mode == RADIO_MODE_M17 && CONFIG_M17)) {
 		return false;
 	}
 	radio_req_mode(mode);
@@ -305,6 +338,9 @@ uint32_t ui_svc_feat_radio(void)
 #endif
 #if CONFIG_YSF
 	       (radio_ysf_fits() ? UI_FEAT_YSF : 0) |
+#endif
+#if CONFIG_M17
+	       (radio_m17_fits() ? UI_FEAT_M17 : 0) |
 #endif
 	       0;
 }
@@ -411,12 +447,19 @@ bool ui_svc_dual_rx(const radio_view_t *v, uint8_t pane, ui_dual_rx_t *out)
 		out->dmr = v->ch.mode == RADIO_MODE_DMR;
 #if CONFIG_YSF
 		if (v->ch.mode == RADIO_MODE_YSF && v->state == RS_RX && v->ysf.src[0]) {
-			out->ysf = true;
-			out->ysf_sub = radio_ysf_sub(&v->ysf);
+			out->call = true;
+			out->call_sub = radio_ysf_sub(&v->ysf);
 			strncpy(out->src_name, v->ysf.src, sizeof out->src_name - 1);
 			out->gps_range = v->ysf.gps_range;
 			out->gps_dist_m = v->ysf.gps_dist_m;
 			out->gps_bearing = v->ysf.gps_bearing;
+		}
+#endif
+#if CONFIG_M17
+		if (v->ch.mode == RADIO_MODE_M17 && v->state == RS_RX && v->m17.src[0]) {
+			out->call = true;
+			out->call_sub = UI_CALL_PLAIN;
+			strncpy(out->src_name, v->m17.src, sizeof out->src_name - 1);
 		}
 #endif
 #if CONFIG_DMR

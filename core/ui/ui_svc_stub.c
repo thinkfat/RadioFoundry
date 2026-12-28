@@ -51,11 +51,15 @@ WEAK void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
 	if (weak)
 		*weak = true;
 }
-WEAK void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]) { out[0] = '\0'; }
 WEAK bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan) { (void)tx; (void)rx; (void)vw; (void)chan; return false; }
 WEAK bool ui_svc_ysf_vw_can(void) { return true; }
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_M17
+WEAK void ui_svc_m17_callsign(char out[RADIO_M17_ADDR_LEN + 1]) { out[0] = '\0'; }
+WEAK bool ui_svc_m17_dst_ok(const char *dst) { (void)dst; return true; }
+WEAK bool ui_svc_m17_set(const m17_chan_t *c, uint16_t chan) { (void)c; (void)chan; return false; }
+#endif
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 WEAK bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
 	(void)conv;

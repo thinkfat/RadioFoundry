@@ -192,6 +192,8 @@ static uint8_t shown_mode(const channel_t *c)
 		return RADIO_MODE_NXDN;
 	case CODEPLUG_KIND_YSF:
 		return RADIO_MODE_YSF;
+	case CODEPLUG_KIND_M17:
+		return RADIO_MODE_M17;
 	default:
 		return c->mode;
 	}
@@ -231,7 +233,8 @@ static void pane_fill(uint8_t i)
 	p->mode = shown_mode(&ui_tmp_ch);
 	p->am = p->mode == RADIO_MODE_FM && radio_am_channel(&ui_tmp_ch);	// as the receiver hears it (Home's mode word)
 	p->rx_hz = ui_tmp_ch.rx_hz;
-	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF)
+	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF ||
+	    p->mode == RADIO_MODE_M17)
 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
 	sbuf_t b;
 	sb_init(&b, p->detail, sizeof p->detail);
@@ -901,6 +904,8 @@ static const char *signal_word(const ui_dual_pane_t *p, bool dmr)
 		return TR(DUAL_VALUE_NXDN_CALL, "NXDN call");
 	if (p->mode == RADIO_MODE_YSF)
 		return TR(DUAL_VALUE_YSF_CALL, "YSF call");
+	if (p->mode == RADIO_MODE_M17)
+		return TR(DUAL_VALUE_M17_CALL, "M17 call");
 	return p->am ? TR(DUAL_VALUE_AM_SIGNAL, "AM signal") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal");
 }
 
@@ -934,22 +939,22 @@ static void caller_text(char *out, size_t len, const ui_dual_pane_t *p, bool dmr
 	sb_str(&b, TEXT_ALT_CLOSE);
 }
 
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 // "DN: N1ABC 12km", "DN: N1ABC", "N1ABC": the callsign gives way last (caller_buf holds all three of a
 // callsign up to 9 characters)
-static void caller_ysf(char *out, size_t len, const ui_dual_rx_t *x)
+static void caller_call(char *out, size_t len, const ui_dual_rx_t *x)
 {
 	sbuf_t b;
 
 	sb_init(&b, out, len);
 	sb_str(&b, TEXT_ALT_OPEN);
 	if (x->gps_range && strlen(x->src_name) <= 9) {
-		sb_ysf_caller(&b, x->ysf_sub, x->src_name);
+		sb_air_caller(&b, x->call_sub, x->src_name);
 		sb_chr(&b, ' ');
 		sb_u32(&b, (x->gps_dist_m + 500u) / 1000u, 1);
 		sb_str(&b, "km" TEXT_ALT_NEXT);
 	}
-	sb_ysf_caller(&b, x->ysf_sub, x->src_name);
+	sb_air_caller(&b, x->call_sub, x->src_name);
 	sb_str(&b, TEXT_ALT_NEXT);
 	sb_str(&b, x->src_name);
 	sb_str(&b, TEXT_ALT_CLOSE);
@@ -1221,11 +1226,18 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			ui_dual_rx_t *x = &r[t];
 			x->active = x->heard = true;
 			x->rssi_dbm = v->rssi_dbm;
-			x->dmr = shown_mode(&v->ch) == RADIO_MODE_DMR;	// a P25, NXDN or YSF record keeps DMR
+			x->dmr = shown_mode(&v->ch) == RADIO_MODE_DMR;	// an air mode's record keeps DMR
+#if CONFIG_M17
+			if (shown_mode(&v->ch) == RADIO_MODE_M17 && v->m17.src[0]) {
+				x->call = true;
+				x->call_sub = UI_CALL_PLAIN;
+				str_copy(x->src_name, sizeof x->src_name, v->m17.src);
+			}
+#endif
 #if CONFIG_YSF
 			if (shown_mode(&v->ch) == RADIO_MODE_YSF && v->ysf.src[0]) {
-				x->ysf = true;
-				x->ysf_sub = radio_ysf_sub(&v->ysf);
+				x->call = true;
+				x->call_sub = radio_ysf_sub(&v->ysf);
 				str_copy(x->src_name, sizeof x->src_name, v->ysf.src);
 				x->gps_range = v->ysf.gps_range;
 				x->gps_dist_m = v->ysf.gps_dist_m;
@@ -1236,7 +1248,7 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			x->src = v->dmr.call.src;
 			x->dst = v->dmr.call.dst;
 			x->group = v->dmr.call.group;
-			if (!x->ysf)
+			if (!x->call)
 				strncpy(x->src_name, v->dmr.call.src_name, sizeof x->src_name - 1);
 #endif
 		}
@@ -1252,9 +1264,9 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 				talk_back(d, i, now);
 		}
 		if (x->active) {
-#if CONFIG_YSF
-			if (x->ysf)
-				caller_ysf(caller_buf, sizeof caller_buf, x);
+#if CONFIG_AIR_CALLSIGN
+			if (x->call)
+				caller_call(caller_buf, sizeof caller_buf, x);
 			else
 #endif
 				caller_text(caller_buf, sizeof caller_buf, p, x->dmr, x->src, x->src_name, x->dst, x->group);
@@ -1265,8 +1277,8 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
 			if (x->heard || heard == UI_DUAL_NONE)
 				heard = i;
 		}
-#if CONFIG_YSF
-		bool range = x->active && x->ysf && x->gps_range;
+#if CONFIG_AIR_CALLSIGN
+		bool range = x->active && x->call && x->gps_range;
 		if (p->range != range || p->dist_m != x->gps_dist_m || p->bearing != x->gps_bearing)
 			dirty = true;
 		p->range = range;

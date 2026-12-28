@@ -66,7 +66,7 @@ typedef struct {
 				// played; the watch comes here when the wait ends)
 	int16_t rssi_dbm;
 	char caller[48];	// the call coming in: "Joe Smith TG 91" (with a shorter alternate, font.h)
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 	bool range;		// a YSF caller's distance and direction are known (its short form is in caller)
 	uint16_t bearing;
 	uint32_t dist_m;
@@ -113,14 +113,15 @@ typedef struct {
 	uint8_t tone_target;		// Tone editor: RADIO_TONE_BOTH, RADIO_TONE_TX or RADIO_TONE_RX
 	subtone_t tone_edit;		// Tone editor: the value picked (shown at once, before the radio's view catches up)
 	uint8_t cc_edit;		// Color code editor: the value picked
-#if CONFIG_YSF
-	uint8_t dgid_edit;		// DG-ID editor (YSF): the value picked
-	char ysf_last[11];		// the last YSF call heard (Home's activity when idle): callsign, when
-	uint32_t ysf_last_ms;		// 0: none yet
-	uint8_t ysf_last_sub;		// what it was (RADIO_YSF_SUB_*)
-	bool ysf_last_range;		// ... its distance and bearing are known
-	uint16_t ysf_last_bearing;
-	uint32_t ysf_last_m;
+#if CONFIG_AIR_CALLSIGN
+	uint8_t code_edit;		// DG-ID (YSF) or access number (M17) editor: the value picked
+	uint8_t call_last_mode;		// the mode of the last YSF or M17 call
+	char call_last[11];		// the last YSF or M17 call heard (Home's activity when idle): callsign, when
+	uint32_t call_last_ms;		// 0: none yet
+	uint8_t call_last_sub;		// what it was (RADIO_YSF_SUB_*)
+	bool call_last_range;		// ... its distance and bearing are known
+	uint16_t call_last_bearing;
+	uint32_t call_last_m;
 #endif
 	uint8_t diag_first;	// first board line on the diagnostics page
 	bool locked;		// keys locked (long QUICK)
@@ -169,6 +170,9 @@ enum {
 	QT_RX_DGID,		// YSF, in place of the squelch (it doesn't gate YSF): the receive DG-ID
 	QT_YSF_VOICE,		// YSF, in place of VOX: whether PTT sends DN or VW
 	QT_YSF_GPS,		// YSF, in place of the monitor: our position in DN calls
+	QT_M17_RX_CAN,		// M17, in place of the squelch: the access number that plays
+	QT_M17_DST,		// M17, in place of FM's Tone: whom PTT calls
+	QT_M17_TX_CAN,		// M17, in place of FM's Width: the access number sent
 };
 // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
 uint8_t ui_quick_kind(int pos, const radio_view_t *v);
@@ -332,10 +336,13 @@ const char *ui_power_name(uint8_t level, uint32_t tx_hz);
 // (dmr-trunking.md 7.6), else "Phone line"; false (nothing written) for any other source
 bool ui_sb_gw_caller(sbuf_t *b, uint32_t src);
 
-#if CONFIG_YSF
-// A YSF caller with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play
+#if CONFIG_AIR_CALLSIGN
+#define UI_CAN_ANY	16	// the receive access number's editor: after 15, every one
+// An M17 access number as shown: "3", "Any"
+void sb_can(sbuf_t *b, uint8_t can);
+// A caller by callsign with what the call is: "DN: N1ABC", "VW: N1ABC", "DATA: N0RPT" (RADIO_YSF_SUB_*; a voice we don't play
 // has the callsign alone)
-void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call);
+void sb_air_caller(sbuf_t *b, uint8_t sub, const char *call);
 #endif
 
 #endif

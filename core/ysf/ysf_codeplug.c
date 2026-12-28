@@ -8,7 +8,7 @@
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
 
-#if CONFIG_YSF || CONFIG_M17	// M17 takes the callsign (docs/spec/m17-codeplug.md 1)
+#if CONFIG_AIR_CALLSIGN	// M17 takes the callsign (docs/spec/m17-codeplug.md 1)
 #if CONFIG_YSF
 
 void ysf_chan_decode(const uint8_t *b, int len, ysf_chan_t *out)
@@ -109,4 +109,4 @@ bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *yc)
 }
 
 #endif	// CONFIG_YSF
-#endif	// CONFIG_YSF || CONFIG_M17
+#endif	// CONFIG_AIR_CALLSIGN

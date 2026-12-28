@@ -38,7 +38,10 @@
 //   ysfgps:<m>,<bearing>        the YSF caller's position is known: how far, which way
 //   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
-//   chkind:<n>,p25|p25tr|nxdn|aes|ysf[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
+//   m17                         this radio runs M17
+//   m17rx:<src>,<dst>,<can>[,o|v]  an M17 call: o another access number (not played), v not voice (not played)
+//   m17end                      the M17 call heard ends
+//   chkind:<n>,p25|p25tr|nxdn|aes|ysf|m17[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
 //                       optional name (_ = space)
 //   p25t:<state>[,<tg>[,<reg>[,<tx>[,<why>[,<p2>]]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK
 //                       builds), its follower in state 1 finding the system, 2 on the control channel, 3 following
@@ -109,6 +112,9 @@
 #include "ui/ui_svc_aprs.h"
 #include "dmr/dmrDataService.h"
 #include "codeplug/codeplug_tag.h"
+#if CONFIG_M17
+#include "m17/m17_addr.h"
+#endif
 #if CONFIG_P25
 #include "p25/p25_codeplug.h"
 #include "radio/radio_p25.h"
@@ -813,7 +819,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
 static struct {
 	uint16_t number;
 	channel_t ch;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	bool air_set;		// saved with a block (ui_svc_write_channel_air)
 	ui_air_conv_t air;
 #endif
@@ -839,7 +845,7 @@ static int sim_write(uint16_t number, const channel_t *ch)
 		n_edits++;
 	sim_edits[i].number = number;
 	sim_edits[i].ch = *ch;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	sim_edits[i].air_set = false;
 #endif
 	sim_rec.codeplug_writes++;
@@ -854,7 +860,7 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from)
 	return sim_write(number, ch) >= 0;
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 // The block goes with the channel: a plain channel in P25, NXDN or YSF becomes one of the kind, as the storage job makes it
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv)
 {
@@ -864,6 +870,7 @@ bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t fro
 	channel_t c = *ch;
 	if (c.kind == CODEPLUG_KIND_NONE) {
 		c.kind = c.mode == RADIO_MODE_P25 ? CODEPLUG_KIND_P25 : c.mode == RADIO_MODE_YSF ? CODEPLUG_KIND_YSF :
+			 c.mode == RADIO_MODE_M17 ? CODEPLUG_KIND_M17 :
 			 CODEPLUG_KIND_NXDN;
 		c.mode = RADIO_MODE_DMR;	// the stand-in record
 	}
@@ -882,6 +889,44 @@ static const ui_air_conv_t *sim_air(uint16_t number)
 		if (sim_edits[i].number == number && sim_edits[i].air_set)
 			return &sim_edits[i].air;
 	return NULL;
+}
+#endif
+
+#if CONFIG_M17
+static bool m17_radio;		// below: the "m17" token
+bool radio_m17_fits(void) { return m17_radio; }
+// A stored M17 channel's block (m17_codeplug.c): "@ALL", access number 0, unless the editor saved one
+bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
+{
+	if (ch->kind != CODEPLUG_KIND_M17)
+		return false;
+	memset(out, 0, sizeof *out);
+	if (sim_air(number) != NULL)
+		*out = sim_air(number)->m17;
+	return true;
+}
+void ui_svc_m17_callsign(char out[RADIO_M17_ADDR_LEN + 1])
+{
+	const char *call = sim_names[UI_NAME_YSF_CALL];
+	strcpy(out, strlen(call) <= RADIO_M17_ADDR_LEN ? call : "");	// too long for M17: none, as radio_m17.c
+}
+bool ui_svc_m17_dst_ok(const char *dst)
+{
+	uint8_t a[M17_ADDR_BYTES];
+	return dst[0] == '\0' || m17_addr_encode(dst, a);
+}
+static radio_view_t view;	// (defined again below: one object)
+// What quick settings set: the view shows it at once; m17dst, m17rxcan, m17txcan and m17chan in the results
+static int sim_m17_chan = -1;
+bool ui_svc_m17_set(const m17_chan_t *c, uint16_t chan)
+{
+	if (!ui_svc_m17_dst_ok(c->dst))
+		return false;
+	sim_m17_chan = chan;
+	view.m17.tx_can = c->tx_can;
+	view.m17.rx_can = c->rx_can;
+	strcpy(view.m17.talk, c->dst[0] ? c->dst : "@ALL");
+	return true;
 }
 #endif
 
@@ -1019,13 +1064,6 @@ void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak)
 	strcpy(out, "K7Q2Z");
 	if (weak)
 		*weak = false;
-}
-// The codeplug's YSF callsign: "N0CALL" in the simulated codeplug, none after the noysfcall token
-static bool sim_no_ysf_call;
-void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1])
-{
-	// The typed one (My radio), else the codeplug's. Never the radio name's (ysf.md 5.2)
-	strcpy(out, sim_names[UI_NAME_YSF_CALL][0] ? sim_names[UI_NAME_YSF_CALL] : sim_no_ysf_call ? "" : "N0CALL");
 }
 static radio_view_t view;	// (defined again below: one object)
 // The DG-IDs set (quick settings): the view shows them at once; dgid (transmit), rxdgid and dgchan
@@ -1821,6 +1859,14 @@ static void ptt(bool down)
 			return;
 		}
 #endif
+#if CONFIG_M17
+		if (view.ch.mode == RADIO_MODE_M17 && (view.m17.flags & RADIO_M17_NO_CALL) != 0) {
+			view.state = RS_TX_DENIED;
+			view.tx_deny = TXDENY_NO_CALLSIGN;
+			changed();
+			return;
+		}
+#endif
 		view.state = RS_TX;
 		view.tx_elapsed_ms = 0;
 		if (view.scan != 3)
@@ -1915,6 +1961,7 @@ static bool bcast_rx;
 static bool p25_radio;
 static bool nxdn_radio;
 static bool ysf_radio;
+static bool m17_radio;
 // Hardware options (Settings > Advanced > Hardware, hal_hwopt.h) only with the "hwopt" token: a revision that starts
 // unset and a plain option
 static int8_t hwopt_val[2];
@@ -1939,7 +1986,8 @@ uint32_t ui_svc_features(void)
 	return 0xFFFFFFFFu & ~(soft_volume ? 0 : UI_FEAT_VOLUME) & ~(bcast_rx ? 0 : UI_FEAT_BCAST) &
 	       ~(ref_trim ? 0 : UI_FEAT_REF_TRIM) &
 	       ~(knob_radio ? 0 : UI_FEAT_VOLUME_KNOB) & ~(p25_radio ? 0 : UI_FEAT_P25) &
-	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF);
+	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN) & ~(ysf_radio ? 0 : UI_FEAT_YSF) &
+	       ~(m17_radio ? 0 : UI_FEAT_M17);
 }
 // My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
 static char sim_names[UI_NAME_COUNT][17];
@@ -1948,7 +1996,7 @@ static void sim_names_reset(void)
 	strcpy(sim_names[UI_NAME_RADIO], "Q0TEST");
 	strcpy(sim_names[UI_NAME_BOOT1], "Q0TEST");
 	strcpy(sim_names[UI_NAME_BOOT2], "Jamie Thompson");
-	sim_names[UI_NAME_YSF_CALL][0] = '\0';
+	strcpy(sim_names[UI_NAME_YSF_CALL], "N0CALL");
 }
 void ui_svc_name_get(uint8_t which, char out[17])
 {
@@ -3148,8 +3196,12 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
 	p25_radio = false;
 	nxdn_radio = false;
 	ysf_radio = false;
-#if CONFIG_YSF
-	sim_no_ysf_call = false;
+	m17_radio = false;
+#if CONFIG_M17
+	memset(&view.m17, 0, sizeof view.m17);
+	view.m17.flags = RADIO_M17_ON;
+	strcpy(view.m17.talk, "@ALL");
+	sim_m17_chan = -1;
 #endif
 #if CONFIG_YSF
 	memset(&sim_wx, 0, sizeof sim_wx);
@@ -3381,7 +3433,14 @@ static bool check(const char *kv, char *err, size_t len)
 	else if (strcmp(key, "mode") == 0) snprintf(got, sizeof got, "%s", view.ch.mode == RADIO_MODE_DMR ? "dmr" :
 								     view.ch.mode == RADIO_MODE_P25 ? "p25" :
 								     view.ch.mode == RADIO_MODE_NXDN ? "nxdn" :
-								     view.ch.mode == RADIO_MODE_YSF ? "ysf" : "fm");
+								     view.ch.mode == RADIO_MODE_YSF ? "ysf" :
+								     view.ch.mode == RADIO_MODE_M17 ? "m17" : "fm");
+#if CONFIG_M17
+	else if (strcmp(key, "m17dst") == 0) snprintf(got, sizeof got, "%s", view.m17.talk);
+	else if (strcmp(key, "m17rxcan") == 0) snprintf(got, sizeof got, "%u", view.m17.rx_can);
+	else if (strcmp(key, "m17txcan") == 0) snprintf(got, sizeof got, "%u", view.m17.tx_can);
+	else if (strcmp(key, "m17chan") == 0) snprintf(got, sizeof got, "%d", sim_m17_chan);
+#endif
 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
 #if CONFIG_YSF
 	else if (strcmp(key, "wxcmd") == 0) snprintf(got, sizeof got, "%d", sim_wx_cmd);
@@ -3912,7 +3971,7 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {	// the debug link sets the mode (DMR_FIELDS): fm, dmr, p25 or nxdn
 		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
-			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :
+			    strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF : strcmp(arg, "m17") == 0 ? RADIO_MODE_M17 :
 			    strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
 		advance(100);
 		return true;
@@ -3950,7 +4009,7 @@ static bool run_token(char *t, char *err, size_t len)
 		sim_rec.codeplug_writes--;	// the codeplug as found, not a write of the UI's
 		return true;
 	}
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_DMR_AES || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_DMR_AES || CONFIG_YSF || CONFIG_M17
 	if (strcmp(t, "chkind") == 0) {		// stored channel n's tag, over a stand-in DMR record
 		unsigned n = 0;
 		char k[8] = "";
@@ -3970,6 +4029,7 @@ static bool run_token(char *t, char *err, size_t len)
 					*ch = ' ';
 		}
 		c.kind = strcmp(k, "aes") == 0 ? CODEPLUG_KIND_DMR_AES : strcmp(k, "ysf") == 0 ? CODEPLUG_KIND_YSF :
+			strcmp(k, "m17") == 0 ? CODEPLUG_KIND_M17 :
 			strcmp(k, "nxdn") == 0 ? CODEPLUG_KIND_NXDN :
 			strcmp(k, "p25tr") == 0 ? CODEPLUG_KIND_P25_TRUNK : CODEPLUG_KIND_P25;
 		c.mode = RADIO_MODE_DMR;
@@ -4465,6 +4525,38 @@ static bool run_token(char *t, char *err, size_t len)
 		p25_radio = true;
 		return true;
 	}
+#if CONFIG_M17
+	if (strcmp(t, "m17") == 0) {		// this radio runs M17
+		m17_radio = true;
+		return true;
+	}
+	if (strcmp(t, "m17end") == 0) {		// the M17 call heard ends
+		view.m17.flags = RADIO_M17_ON;
+		view.state = RS_IDLE;
+		view.last_rx_ms = now_ms;
+		changed();
+		advance(300);
+		return true;
+	}
+	if (strcmp(t, "m17rx") == 0) {
+		char src[10] = "", dst[10] = "", kind = 'p';
+		unsigned can = 0;
+		if (arg == NULL || sscanf(arg, "%9[^,],%9[^,],%u,%c", src, dst, &can, &kind) < 3) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
+		view.m17.flags = (uint8_t)(RADIO_M17_ON | RADIO_M17_RX | (kind == 'v' ? RADIO_M17_NOT_VOICE : 0) |
+			(kind == 'p' ? RADIO_M17_PLAYED : 0));
+		strcpy(view.m17.src, strcmp(src, "?") == 0 ? "" : src);
+		strcpy(view.m17.dst, dst);
+		view.m17.can = (uint8_t)can;
+		view.state = RS_RX;
+		view.rssi_dbm = -84;
+		changed();
+		advance(300);
+		return true;
+	}
+#endif
 	if (strcmp(t, "nxdn") == 0) {		// this radio runs NXDN
 		nxdn_radio = true;
 		return true;
@@ -4473,10 +4565,15 @@ static bool run_token(char *t, char *err, size_t len)
 		ysf_radio = true;
 		return true;
 	}
+#if CONFIG_AIR_CALLSIGN
+	if (strcmp(t, "noysfcall") == 0) {	// no callsign set: Home says so, PTT on YSF and M17 is refused
+		sim_names[UI_NAME_YSF_CALL][0] = '\0';
 #if CONFIG_YSF
-	if (strcmp(t, "noysfcall") == 0) {	// no YSF callsign set: Home says so, PTT on YSF is refused
-		sim_no_ysf_call = true;
 		view.ysf.flags |= RADIO_YSF_NO_CALL;
+#endif
+#if CONFIG_M17
+		view.m17.flags |= RADIO_M17_NO_CALL;
+#endif
 		changed();
 		return true;
 	}

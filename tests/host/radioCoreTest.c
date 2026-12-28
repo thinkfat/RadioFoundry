@@ -12582,10 +12582,11 @@ static void test_nxdn(void)
 
 #endif
 
-#if CONFIG_YSF || CONFIG_M17
+#if CONFIG_AIR_CALLSIGN
 #include "ysf/ysf_codeplug.h"
 static char stored_ysf_call[YSF_CP_CALL_LEN + 1] = "N0CALL";	// YSF's radio-wide record, which M17 shares ("" none)
 void ysf_radio_load(ysf_radio_t *out) { strcpy(out->callsign, stored_ysf_call); }
+void ysf_radio_encode(const ysf_radio_t *r, uint8_t out[YSF_CP_CALL_LEN]) { memcpy(out, r->callsign, YSF_CP_CALL_LEN); }
 #endif
 
 #if CONFIG_M17
@@ -12674,6 +12675,11 @@ bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
 		return false;
 	*out = stored_m17[number];
 	return true;
+}
+bool m17_chan_save(uint16_t number, const channel_t *ch, const m17_chan_t *c)
+{
+	stored_m17[number] = *c;
+	return codeplug_set_channel(number, ch);
 }
 
 static void m17_set(const char *call, const char *dst, uint8_t can)
@@ -12955,10 +12961,8 @@ static void test_m17_stored(void)
 	req(RREQ_PTT, 0);
 	run(600);
 	// For now, on this channel
-	radio_m17_settings(&s);
-	s.temp_chan = 2;
-	s.temp = (m17_chan_t){ .tx_can = 1, .rx_can = 2, .dst = "N2ABC" };
-	radio_req_m17_settings(&s);
+	m17_chan_t set = { .tx_can = 1, .rx_can = 2, .dst = "N2ABC" };
+	CHECK(ui_svc_m17_set(&set, 2));
 	run(50);
 	CHECK(!strcmp(v->talk, "N2ABC") && v->tx_can == 1 && v->rx_can == 2);
 	req(RREQ_ZONE_POS, 2);
@@ -12967,6 +12971,29 @@ static void test_m17_stored(void)
 	req(RREQ_ZONE_POS, 1);
 	run(200);
 	CHECK(sm.view.channel_number == 2 && !strcmp(v->talk, "N1ABC") && v->tx_can == 5);
+	// Out of range, or a destination without an address: refused, nothing changes
+	CHECK(!ui_svc_m17_set(&(m17_chan_t){ .tx_can = 16 }, 0) && !ui_svc_m17_set(&(m17_chan_t){ .rx_can = 16 }, 0));
+	CHECK(!ui_svc_m17_set(&(m17_chan_t){ .dst = "N1?BC" }, 0));
+	// A plain channel in M17 saved: the VFO's settings in force; the editor's block instead where it gives one
+	{
+		channel_t ed = chans[2];
+		ui_air_conv_t conv;
+
+		ed.kind = CODEPLUG_KIND_NONE;
+		ed.mode = RADIO_MODE_M17;
+		set = (m17_chan_t){ .tx_can = 3, .rx_can = RADIO_M17_CAN_ANY, .dst = "#ROOM" };
+		CHECK(ui_svc_m17_set(&set, 0));
+		run(50);
+		CHECK(ui_svc_write_channel(3, &ed, 0));
+		storage_job_poll();
+		CHECK(stored_m17[3].tx_can == 3 && stored_m17[3].rx_can == RADIO_M17_CAN_ANY && !strcmp(stored_m17[3].dst, "#ROOM"));
+		memset(&conv, 0, sizeof(conv));
+		conv.m17 = (m17_chan_t){ .tx_can = 8, .rx_can = 9, .dst = "N3ABC" };
+		CHECK(ui_svc_write_channel_air(3, &ed, 0, &conv));
+		storage_job_poll();
+		CHECK(stored_m17[3].tx_can == 8 && stored_m17[3].rx_can == 9 && !strcmp(stored_m17[3].dst, "N3ABC"));
+		run(100);
+	}
 	// A callsign longer than an M17 address is none: never cut short to another's
 	strcpy(stored_ysf_call, "N0CALL/P12");
 	radio_m17_settings(&s);
@@ -13104,7 +13131,6 @@ bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c)
 	stored_ysf[number] = *c;
 	return codeplug_set_channel(number, ch);
 }
-void ysf_radio_encode(const ysf_radio_t *r, uint8_t out[YSF_CP_CALL_LEN]) { memcpy(out, r->callsign, YSF_CP_CALL_LEN); }
 
 #if CONFIG_P25
 // test_scan_every_mode's YSF channel (hearing every DG-ID) and call

@@ -499,6 +499,11 @@ msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
 msgid "FM only: this is YSF"
 msgstr "仅 FM：这是 YSF"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_M17_CHANNEL"
+msgid "FM only: this is M17"
+msgstr "仅 FM：这是 M17"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -593,6 +598,11 @@ msgstr "YSF 通话带位置：开"
 msgctxt "QUICK_TOAST_YSF_GPS_OFF"
 msgid "GPS in YSF calls off"
 msgstr "YSF 通话带位置：关"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "WHY_TYPING_NOT_IN_BUILD"
+msgid "Typing: not in this build"
+msgstr "输入：本版本无"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
@@ -1600,6 +1610,11 @@ msgid "YSF call"
 msgstr "YSF 通话"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_M17_CALL"
+msgid "M17 call"
+msgstr "M17 通话"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "AM 信号"
@@ -2590,6 +2605,11 @@ msgid "No channels"
 msgstr "无信道"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_BAD_DESTINATION"
+msgid "A callsign, @ALL or #name"
+msgstr "呼号、@ALL 或 #名称"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_NEW"
 msgid "New Channel"
 msgstr "新建信道"
@@ -2623,6 +2643,11 @@ msgstr "模式"
 msgctxt "QUICK_LABEL_VOICE"
 msgid "Voice"
 msgstr "语音"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DESTINATION"
+msgid "Destination"
+msgstr "目标"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
@@ -3483,11 +3508,6 @@ msgstr "DMR ID 已保存"
 msgctxt "VALUE_READ_ONLY"
 msgid "Read only"
 msgstr "只读"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_TYPING_NOT_IN_BUILD"
-msgid "Typing: not in this build"
-msgstr "输入：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_MY_RADIO"
@@ -5410,6 +5430,11 @@ msgid "No callsign"
 msgstr "无呼号"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_STATE_BAD_DESTINATION"
+msgid "Bad destination"
+msgstr "目标无效"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
 msgid "Broadcast FM"
 msgstr "调频广播"
@@ -5870,6 +5895,11 @@ msgid ", category B only"
 msgstr "，仅 B 类"
 
 #: core/ui/ui_screens.c
+msgctxt "VALUE_ANY"
+msgid "Any"
+msgstr "任意"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "个呼 "
@@ -5948,6 +5978,16 @@ msgstr "MON：数字监听"
 msgctxt "CALL_WHY_NOT_DN"
 msgid "Not DN voice: not played"
 msgstr "非 DN 语音：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_NOT_VOICE"
+msgid "Not voice: not played"
+msgstr "非语音：不播放"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_CAN"
+msgid "Other CAN: not played"
+msgstr "其他 CAN：不播放"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_OTHER_DGID"

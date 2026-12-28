@@ -497,6 +497,11 @@ msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
 msgid "FM only: this is YSF"
 msgstr "Solo FM: questo è YSF"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_FM_ONLY_M17_CHANNEL"
+msgid "FM only: this is M17"
+msgstr "Solo FM: questo è M17"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -591,6 +596,11 @@ msgstr "GPS in chiam. YSF sì"
 msgctxt "QUICK_TOAST_YSF_GPS_OFF"
 msgid "GPS in YSF calls off"
 msgstr "GPS in chiam. YSF no"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "WHY_TYPING_NOT_IN_BUILD"
+msgid "Typing: not in this build"
+msgstr "Digitazione: non in questa build"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
@@ -1598,6 +1608,11 @@ msgid "YSF call"
 msgstr "Chiamata YSF"
 
 #: core/ui/ui_dual.c
+msgctxt "DUAL_VALUE_M17_CALL"
+msgid "M17 call"
+msgstr "Chiamata M17"
+
+#: core/ui/ui_dual.c
 msgctxt "DUAL_VALUE_AM_SIGNAL"
 msgid "AM signal"
 msgstr "Segnale AM"
@@ -2588,6 +2603,11 @@ msgid "No channels"
 msgstr "Nessun canale"
 
 #: core/ui/ui_menus.c
+msgctxt "M17_TOAST_BAD_DESTINATION"
+msgid "A callsign, @ALL or #name"
+msgstr "Nominativo, @ALL o #nome"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_TITLE_NEW"
 msgid "New Channel"
 msgstr "Nuovo canale"
@@ -2621,6 +2641,11 @@ msgstr "Modo"
 msgctxt "QUICK_LABEL_VOICE"
 msgid "Voice"
 msgstr "Voce"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DESTINATION"
+msgid "Destination"
+msgstr "Destinazione"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
@@ -3481,11 +3506,6 @@ msgstr "ID DMR salvato"
 msgctxt "VALUE_READ_ONLY"
 msgid "Read only"
 msgstr "Sola lettura"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_TYPING_NOT_IN_BUILD"
-msgid "Typing: not in this build"
-msgstr "Digitazione: non in questa build"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_MY_RADIO"
@@ -5408,6 +5428,11 @@ msgid "No callsign"
 msgstr "Nessun nominativo"
 
 #: core/ui/ui_screens.c
+msgctxt "HOME_STATE_BAD_DESTINATION"
+msgid "Bad destination"
+msgstr "Destinazione errata"
+
+#: core/ui/ui_screens.c
 msgctxt "HOME_CHIP_BROADCAST_FM"
 msgid "Broadcast FM"
 msgstr "FM broadcast"
@@ -5868,6 +5893,11 @@ msgid ", category B only"
 msgstr ", solo categoria B"
 
 #: core/ui/ui_screens.c
+msgctxt "VALUE_ANY"
+msgid "Any"
+msgstr "Tutti"
+
+#: core/ui/ui_screens.c
 msgctxt "CALL_BODY_PRIVATE_ID"
 msgid "Private "
 msgstr "Privata "
@@ -5946,6 +5976,16 @@ msgstr "MON: monitor digitale"
 msgctxt "CALL_WHY_NOT_DN"
 msgid "Not DN voice: not played"
 msgstr "Non è voce DN: non riprodotta"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_NOT_VOICE"
+msgid "Not voice: not played"
+msgstr "Non è voce: non riprodotta"
+
+#: core/ui/ui_screens.c
+msgctxt "CALL_WHY_OTHER_CAN"
+msgid "Other CAN: not played"
+msgstr "Altro CAN: non riprodotto"
 
 #: core/ui/ui_screens.c
 msgctxt "CALL_WHY_OTHER_DGID"

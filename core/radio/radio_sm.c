@@ -1469,7 +1469,7 @@ static void load_trunked(radio_sm_t *sm, const channel_t *ch)
 }
 #endif
 
-#if CONFIG_YSF || CONFIG_M17
+#if CONFIG_AIR_CALLSIGN
 // Channel number (0: the VFO) is the one in use: what was set for now on the last one (YSF's DG-IDs, M17's destination
 // and access numbers) is dropped. Not by dual watch, which only looks at its other channel
 static bool dual_running(const radio_sm_t *sm);
@@ -1496,7 +1496,7 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
 	sm->view.channel_number = sm->zone.channels[pos];
-#if CONFIG_YSF || CONFIG_M17
+#if CONFIG_AIR_CALLSIGN
 	air_channel(sm);
 #endif
 #if CONFIG_DMR_TRUNK
@@ -1570,7 +1570,7 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.ch = sm->vfo_ch;
 	sm->view.vfo = true;
 	sm->view.channel_number = 0;
-#if CONFIG_YSF || CONFIG_M17
+#if CONFIG_AIR_CALLSIGN
 	air_channel(sm);
 #endif
 	clear_temporary(sm);

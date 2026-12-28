@@ -59,6 +59,13 @@ typedef struct {
 	  "txid=9991234 txpriv=1", 1, false },
 #define TALK_BACK	"ok 7 3 down down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
 
+// Settings > My radio: with M17 the callsign isn't YSF's alone
+#if CONFIG_M17
+#define MY_CALL_LABEL	"Callsign"
+#else
+#define MY_CALL_LABEL	"YSF_callsign"
+#endif
+
 static const flow_t flows[] = {
 #if CONFIG_SATELLITE_TLE
 	{ "Satellite asks to load TLEs when the store is empty", "satempty", "ok 6 9",
@@ -257,6 +264,51 @@ static const flow_t flows[] = {
 #endif
 	{ "E YSF DG-ID: saved with the channel", "ysf ok 5 ok down down ok down ok 4 2 ok", "long:ok",
 	  "screen=channel writes=1 shows=42", 1, true },
+#endif
+#if CONFIG_M17
+	// M17 (m17.md 9): whom PTT calls on the talk line, the access number heard in the chips; a call names both ends
+	{ "M17 channel shows its mode", "dlmode:m17", "", "mode=m17 screen=home shows=M17 shows=@ALL shows=RX_CAN_0 hides=No_tone hides=SQ5", 0, false },
+	{ "M17 home: a call", "dlmode:m17", "m17rx:N1ABC,@ALL,0", "screen=home shows=N1ABC", 0, false },
+	{ "M17 home: another access number", "dlmode:m17", "m17rx:N1ABC,@ALL,3,o", "screen=home shows=Other_CAN:_not_played hides=N1ABC", 0, false },
+	{ "M17 home: not voice", "dlmode:m17", "m17rx:N1ABC,@ALL,0,v", "screen=home shows=Not_voice:_not_played", 0, false },
+	{ "M17 home: the caller not known yet", "dlmode:m17", "m17rx:?,@ALL,0", "screen=home shows=?", 0, false },
+	{ "M17 home: no callsign", "m17 dlmode:m17 long:ok", "noysfcall wait:500", "screen=home shows=No_callsign", 0, false },
+	{ "M17 PTT: no callsign set", "m17 dlmode:m17 long:ok noysfcall wait:500", "pttdown",
+	  "screen=home shows=NO_TX shows=No_callsign hides=TALKING tx=0", 1, false },
+	{ "H M17 idle: the last call heard", "dlmode:m17 m17rx:N1ABC,@ALL,0 m17end", "", "screen=home shows=N1ABC", 0, false },
+	{ "H YSF idle: an M17 call isn't its last", "dlmode:m17 m17rx:N1ABC,@ALL,0 m17end dlmode:ysf", "", "screen=home hides=N1ABC", 0, false },
+	{ "R M17 call in Recent", "dlmode:m17 m17rx:N1ABC,@ALL,0 m17end", "ok 3", "screen=recent shows=N1ABC", 2, false },
+	{ "R M17: a caller named late", "dlmode:m17 m17rx:?,@ALL,0 m17rx:N1ABC,@ALL,0 m17end", "ok 3", "screen=recent shows=N1ABC", 2, false },
+	{ "R M17: our own call echoed stays out", "dlmode:m17 m17rx:N0CALL,@ALL,0 m17end", "ok 3", "screen=recent hides=N0CALL", 2, false },
+	{ "R M17 call in Recent: no actions", "dlmode:m17 m17rx:N1ABC,@ALL,0", "ok 3 ctx", "screen=recent toast=No_actions_here", 3, false },
+	{ "M17 channel: a key set to monitor toggle", "dlmode:m17", "monkey", "monitor=0 toast=FM_only:_this_is_M17", 1, false },
+	// Quick settings: 2 and 8 the access numbers, 3 the destination; a channel's for now, the VFO's to stay
+	{ "Q M17: tile 2 is the RX access number", "dlmode:m17", "quick 2 1 2 ok", "m17rxcan=12 m17txcan=0 shows=12", 5, false },
+	{ "Q M17: RX access number Any", "dlmode:m17", "quick 2 down ok", "m17rxcan=255 shows=Any", 4, false },
+	{ "Q M17: from Any up to 0", "dlmode:m17 quick 2 down ok", "ok up ok", "m17rxcan=0", 3, false },
+	{ "Q M17: tile 8 is the TX access number", "dlmode:m17", "quick 8 7 ok", "m17txcan=7 m17rxcan=0", 4, false },
+	{ "Q M17: TX access number has no Any", "dlmode:m17", "quick 8 down ok", "m17txcan=15", 4, false },
+	{ "Q M17: tile 5 and 6 are FM's", "dlmode:m17", "quick 5", "screen=quick toast=FM_only:_this_is_M17", 2, false },
+	{ "Q M17 VFO: a setting is the VFO's", "ok 4 up ok dlmode:m17", "quick 8 7 ok", "m17txcan=7 m17chan=0", 4, false },
+	{ "Q M17 VFO: Mode goes on from YSF to M17", "p25 nxdn ysf m17 ok 4 up ok dlmode:ysf", "quick 4", "mode=m17 toast=VFO:_M17", 2, false },
+	{ "Q M17 VFO: then round to FM", "p25 nxdn ysf m17 ok 4 up ok dlmode:m17", "quick 4", "mode=fm", 2, false },
+#if CONFIG_CHANNEL_EDIT
+	{ "Q M17: tile 3 types the destination", "dlmode:m17", "quick 3", "screen=text", 2, false },
+	{ "Q M17: a typed destination", "dlmode:m17 quick 3", "2 ok", "screen=quick m17dst=A shows=A", 2, false },
+	{ "Q M17: no such destination", "dlmode:m17 quick 3", "1 1 1 1 1 ok", "screen=quick m17dst=@ALL toast=A_callsign,_@ALL_or_#name", 6, false },
+	{ "Q M17: emptied, everyone again", "dlmode:m17 quick 3 2 ok 3", "back ok", "m17dst=@ALL", 2, false },
+#endif
+	{ "E Mode: YSF to M17", "p25 nxdn ysf m17 ok 5 ok down down", "ok ok ok ok", "focus=Mode shows=M17 shows=TX_CAN shows=RX_CAN hides=DG-ID hides=Contact",
+	  4, false },
+	{ "E Mode: M17 to FM", "m17 ok 5 ok down down", "ok ok", "focus=Mode shows=FM hides=CAN", 2, false },
+	{ "E Mode: the saved M17 channel opens as M17", "m17 ok 5 ok down down ok long:ok back back back", "ok 5 ok",
+	  "screen=channel shows=M17 shows=TX_CAN hides=Color_code", 3, false },
+	{ "E M17 TX CAN: typed", "m17 ok 5 ok down down ok down", "ok 1 2 ok", "focus=TX_CAN shows=12", 4, false },
+	{ "E M17 TX CAN: 16 starts over", "m17 ok 5 ok down down ok down", "ok 1 6 ok", "focus=TX_CAN shows=6", 4, false },
+	{ "E M17 RX CAN: Any", "m17 ok 5 ok down down ok down down", "ok down ok", "focus=RX_CAN shows=Any", 3, false },
+	{ "E M17 destination", "m17 ok 5 ok down down ok down down down", "ok 2 ok", "screen=channel focus=Destination shows=A", 3, false },
+	{ "E M17 destination: saved with the channel", "m17 ok 5 ok down down ok down down down ok 2 ok", "long:ok back back back ok 5 ok down down down down down",
+	  "screen=channel writes=1 focus=Destination shows=A", 12, true },
 #endif
 #if CONFIG_P25
 #if CONFIG_BENCH_DIAG && CONFIG_BACKLIGHT_TEST
@@ -1125,10 +1177,10 @@ static const flow_t flows[] = {
 #if CONFIG_YSF
 	// The YSF callsign: the radio name's until one is typed; the radio ID: shown, never edited (the chip's,
 	// docs/spec/ysf.md 6), and on About
-	{ "S My radio shows the YSF callsign", "ok 7 0 ok", "down down down down", "screen=dmr-id focus=YSF_callsign shows=N0CALL", 4, false },
+	{ "S My radio shows the callsign", "ok 7 0 ok", "down down down down", "screen=dmr-id focus=" MY_CALL_LABEL " shows=N0CALL", 4, false },
 	{ "S YSF callsign opens text entry", "ok 7 0 ok down down down down", "ok", "screen=text", 1, false },
 	{ "S YSF callsign typed and saved", "ok 7 0 ok down down down down ok", "2 ok",
-	  "screen=dmr-id toast=Saved writes=1 focus=YSF_callsign hides=N0CALL", 2, true },
+	  "screen=dmr-id toast=Saved writes=1 focus=" MY_CALL_LABEL " shows=N0CALLA", 2, true },
 	{ "S My radio shows the YSF radio ID", "ok 7 0 ok", "down down down down down", "screen=dmr-id focus=YSF_RID shows=K7Q2Z", 5, false },
 	{ "S About shows the YSF radio ID", "ok 7 0 down ok", "down", "screen=about shows=K7Q2Z", 1, false },
 	{ "S the radio ID is not editable", "ok 7 0 ok down down down down down", "ok", "screen=dmr-id toast=Read_only", 1, false },

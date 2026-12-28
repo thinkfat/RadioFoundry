@@ -24,9 +24,14 @@
 #if CONFIG_NXDN
 #include "nxdn/nxdn_codeplug.h"
 #endif
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 #include "ysf/ysf_codeplug.h"
 #endif
+#if CONFIG_M17
+#include "m17/m17_codeplug.h"
+#endif
+
+#define UI_CALL_PLAIN	0	// what a call is, where its callsign says all there is (RADIO_YSF_SUB_OTHER)
 
 // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
 // radio_get_view and reads it before returning: nothing may hold it across a call into another service
@@ -59,6 +64,7 @@ extern radio_view_t ui_svc_view;
 #define UI_FEAT_NXDN		(1u << 23)	// NXDN on this board (CONFIG_NXDN, radio_nxdn_fits): the same
 #define UI_FEAT_SPEAKER_SELECT	(1u << 24)	// a speaker besides the radio's own (speaker_out_available): its Sound row
 #define UI_FEAT_YSF		(1u << 25)	// YSF on this board (CONFIG_YSF, radio_ysf_fits): the same
+#define UI_FEAT_M17		(1u << 26)	// M17 on this board (CONFIG_M17, radio_m17_fits): the same
 uint32_t ui_svc_features(void);
 // The parts of it each package reports (ui_svc_features ORs them): dmr-voice / radio core, dmr-data, storage-cps,
 // radio-features
@@ -116,8 +122,6 @@ bool ui_svc_write_channel(uint16_t number, const channel_t *ch, uint16_t from);
 // This radio's YSF radio ID (radio_ysf_rid): five characters, made from the MCU's unique ID. weak (may be
 // NULL): it comes from the fallback, so it may not be unique (docs/spec/ysf.md 6)
 void ui_svc_ysf_rid(char out[RADIO_YSF_RID_LEN + 1], bool *weak);
-// The callsign YSF sends: the codeplug's YSF record; "" = none (PTT refused)
-void ui_svc_ysf_callsign(char out[RADIO_YSF_CALL_LEN + 1]);
 // Set the DG-IDs (0-99; receive 0 hears every one) and whether we send VW (else DN): in the VFO (chan 0) they stay;
 // on stored channel chan they last until another channel is taken (radio_ysf_settings_t.temp_chan). False: out of range
 bool ui_svc_ysf_set(uint8_t tx, uint8_t rx, bool vw, uint16_t chan);
@@ -129,9 +133,18 @@ bool ui_svc_ysf_wx(uint8_t cmd, uint32_t arg, const char *text);
 void ui_svc_ysf_wx_state(radio_ysf_wx_t *out);
 bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out);
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// A P25, NXDN or YSF channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
-// ysf-codeplug.md 2)
+#if CONFIG_M17
+// The callsign M17 sends: the one of the YSF record (m17-codeplug.md 1); "" = none, or too long for M17 (PTT refused)
+void ui_svc_m17_callsign(char out[RADIO_M17_ADDR_LEN + 1]);
+// Whether PTT can call dst: a callsign, "@ALL" (as ""), or '#' and up to eight characters
+bool ui_svc_m17_dst_ok(const char *dst);
+// Set the destination and the access numbers: in the VFO (chan 0) they stay until the radio is switched off; on stored
+// channel chan until another channel is taken (radio_m17_settings_t.temp_chan). False: out of range
+bool ui_svc_m17_set(const m17_chan_t *c, uint16_t chan);
+#endif
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+// A P25, NXDN, YSF or M17 channel's own settings, its tag's parameter block (p25-codeplug.md 2, nxdn-codeplug.md 2,
+// ysf-codeplug.md 2, m17-codeplug.md 2)
 typedef union {
 #if CONFIG_P25
 	p25_conv_t p25;
@@ -142,8 +155,11 @@ typedef union {
 #if CONFIG_YSF
 	ysf_chan_t ysf;
 #endif
+#if CONFIG_M17
+	m17_chan_t m17;
+#endif
 } ui_air_conv_t;
-// ui_svc_write_channel for a P25, NXDN or YSF channel (ch's kind, or a plain one in that mode) with conv as its block: the
+// ui_svc_write_channel for a P25, NXDN, YSF or M17 channel (ch's kind, or a plain one in that mode) with conv as its block: the
 // channel editor's NAC, RAN and rate. A plain channel takes its talk target and talkaround from the radio's settings
 // as it does without conv
 bool ui_svc_write_channel_air(uint16_t number, const channel_t *ch, uint16_t from, const ui_air_conv_t *conv);
@@ -192,8 +208,8 @@ typedef struct {
 	int16_t rssi_dbm;
 	uint32_t src, dst;
 	char src_name[24];
-	bool ysf;		// src_name is a YSF callsign
-	uint8_t ysf_sub;	// ... what the call is (RADIO_YSF_SUB_*)
+	bool call;		// src_name is a callsign (YSF, M17)
+	uint8_t call_sub;	// ... what the call is (RADIO_YSF_SUB_*; M17: UI_CALL_PLAIN)
 	bool gps_range;
 	uint32_t gps_dist_m;
 	uint16_t gps_bearing;
@@ -585,7 +601,7 @@ typedef struct {
 void ui_svc_boot_text(char line1[17], char line2[17]);
 // The codeplug's name fields (Settings > My radio): the radio name (8 characters; APRS takes its first word as the
 // callsign) and the two boot screen lines (16 each). Set is a storage job: false while another one is pending
-enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_COUNT };	// YSF_CALL: CONFIG_YSF
+enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_YSF_CALL, UI_NAME_COUNT };	// YSF_CALL: CONFIG_AIR_CALLSIGN
 void ui_svc_name_get(uint8_t which, char out[17]);
 bool ui_svc_name_set(uint8_t which, const char *text);
 

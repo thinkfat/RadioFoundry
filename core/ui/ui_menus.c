@@ -1131,8 +1131,8 @@ static uint16_t recent_count(void) { return ui_recent_count(); }
 static bool recent_target(uint16_t i, ui_target_t *t)
 {
 	const ui_recent_t *r = ui_recent_get((uint8_t)i);
-	if (r == NULL || ui_recent_ysf(r))
-		return false;	// YSF: nobody to call by ID (PTT on the channel calls everyone with its DG-ID)
+	if (r == NULL || ui_recent_call(r))
+		return false;	// YSF and M17: nobody to call by ID
 	ui_recent_target(r, t);
 	if (!t->group && t->heard_tg) {
 		// PTT on a station heard on a talkgroup: that talkgroup (the same as Talk to in its actions)
@@ -1152,9 +1152,9 @@ static void recent_item(uint16_t i, ui_item_t *it)
 	sb_init(&b, it->label, sizeof it->label);
 	sbuf_t vb;
 	sb_init(&vb, it->value, sizeof it->value);
-#if CONFIG_YSF
-	if (r->ysf) {
-		sb_ysf_caller(&b, r->ysf_sub, r->name);
+#if CONFIG_AIR_CALLSIGN
+	if (r->call) {
+		sb_air_caller(&b, r->call_sub, r->name);
 		if (r->gps_range) {	// how far: also beside the age's second form, then left out
 			sb_str(&vb, TEXT_ALT_OPEN);
 			sb_u32(&vb, (r->gps_dist_m + 500u) / 1000u, 1);
@@ -1205,7 +1205,7 @@ static void recent_context(uint16_t i)
 {
 	const ui_recent_t *r = ui_recent_get((uint8_t)i);
 	ui_target_t t;
-	if (r != NULL && ui_recent_ysf(r)) {
+	if (r != NULL && ui_recent_call(r)) {
 		ui_toast(TR(TOAST_NO_ACTIONS_HERE, "No actions here"));
 	} else if (r != NULL) {
 		ui_recent_target(r, &t);
@@ -1386,6 +1386,12 @@ static bool ced_is_nxdn(const channel_t *ch)
 static bool ced_is_ysf(const channel_t *ch)
 {
 	return CONFIG_YSF && (ch->kind == CODEPLUG_KIND_YSF || (ch->kind == CODEPLUG_KIND_NONE && ch->mode == RADIO_MODE_YSF));
+}
+
+// The same for M17
+static bool ced_is_m17(const channel_t *ch)
+{
+	return CONFIG_M17 && (ch->kind == CODEPLUG_KIND_M17 || (ch->kind == CODEPLUG_KIND_NONE && ch->mode == RADIO_MODE_M17));
 }
 #endif
 
@@ -2692,10 +2698,66 @@ static const ui_scr_def_t chlist_screen = {
 		.raw_each = chlist_raw_each, .raw_used = chlist_raw_used },
 };
 
+#if CONFIG_M17
+// ======================= The M17 destination (m17.md 9) =======================
+void ui_menus_m17_now(m17_chan_t *c)
+{
+	const radio_m17_view_t *m = &ui_view()->m17;
+	memset(c, 0, sizeof *c);
+	c->tx_can = m->tx_can;
+	c->rx_can = m->rx_can;
+	if (strcmp(m->talk, "@ALL") != 0)
+		str_copy(c->dst, sizeof c->dst, m->talk);
+}
+
+#if CONFIG_CHANNEL_EDIT
+static char m17_dst[M17_CP_DST_LEN + 1];	// the one being typed
+
+static void m17_dst_open(const char *now, void (*done)(void))
+{
+	str_copy(m17_dst, sizeof m17_dst, now);
+	text_open(m17_dst, M17_CP_DST_LEN, SCR_TEXT);
+	text_done = done;
+}
+
+// What was typed, in upper case, "" for "@ALL"; false (a toast says so) when nobody has such an address
+static bool m17_dst_typed(void)
+{
+	for (char *p = m17_dst; *p; p++)
+		if (*p >= 'a' && *p <= 'z')
+			*p = (char)(*p - 'a' + 'A');
+	if (strcmp(m17_dst, "@ALL") == 0)
+		m17_dst[0] = '\0';
+	if (ui_svc_m17_dst_ok(m17_dst))
+		return true;
+	ui_toast(TR(M17_TOAST_BAD_DESTINATION, "A callsign, @ALL or #name"));
+	return false;
+}
+
+static void m17_dst_kept(void)
+{
+	const radio_view_t *v = ui_view();
+	m17_chan_t c;
+	if (v->ch.mode != RADIO_MODE_M17 || !m17_dst_typed())
+		return;
+	ui_menus_m17_now(&c);
+	strcpy(c.dst, m17_dst);
+	(void)ui_svc_m17_set(&c, v->vfo ? 0 : v->channel_number);
+}
+
+void ui_menus_m17_dst(void)
+{
+	m17_chan_t c;
+	ui_menus_m17_now(&c);
+	m17_dst_open(c.dst, m17_dst_kept);
+}
+#endif
+#endif
+
 // ======================= One channel's settings, edited in place (ui.md 2.1) =======================
 // Without CONFIG_CHANNEL_EDIT the rows are read only and OK goes to the channel
 
-enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RX_DGID, CE_YSF_VOICE, CE_RATE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
+enum { CE_NAME, CE_NUMBER, CE_MODE, CE_CODE, CE_RX_DGID, CE_YSF_VOICE, CE_DST, CE_RATE, CE_RX, CE_TX, CE_POWER, CE_RX_ONLY, CE_BW, CE_RX_TONE, CE_TX_TONE, CE_VOX,
        CE_BURST, CE_AES, CE_CC, CE_TS, CE_CONTACT, CE_LIST, CE_ID, CE_DMO, CE_BEEP, CE_ALIAS1, CE_ALIAS2, CE_TOT, CE_SCAN, CE_ECO,
        CE_ZONES, CE_GO, CE_SHARE, CE_SAVE, CE_SAVE_NEW, CE_COUNT, CE_NONE = 0xFF };
 
@@ -2704,14 +2766,14 @@ static uint16_t ced_num;		// its number, 0 = no such channel
 #if CONFIG_CHANNEL_EDIT
 static uint16_t ced_src;		// the stored channel it was read from (a copy's source), 0 = none (the VFO)
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-static ui_air_conv_t ced_air;		// a P25, NXDN or YSF channel's own settings, read once on entry (the list redraws often)
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+static ui_air_conv_t ced_air;		// a P25, NXDN, YSF or M17 channel's own settings, read once on entry (the list redraws often)
 #if CONFIG_CHANNEL_EDIT
 static ui_air_conv_t ced_air_orig;	// as stored
 #endif
 
-// A P25, NXDN or YSF channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on RAN 1;
-// YSF DG-ID 0 both ways (all zero)
+// A P25, NXDN, YSF or M17 channel's settings where none are stored: the default NAC both ways; NXDN at 9600 bit/s on
+// RAN 1; YSF DG-ID 0 both ways, M17 access number 0 both ways to @ALL (all zero)
 static void ced_air_default(uint8_t mode)
 {
 	memset(&ced_air, 0, sizeof ced_air);
@@ -2742,6 +2804,7 @@ static uint8_t ced_n;
 #define CE_DIGITS	UI_ENTRY_MAX	// a frequency, or an ID (8 digits too)
 #define CE_RAN_N	64		// NXDN RANs 0 (RX: every RAN) to 63
 #define CE_DGID_N	100		// YSF DG-IDs 0 (RX: every DG-ID) to 99
+#define CE_CAN_N	16		// M17 access numbers 0 to 15 (RX: then UI_CAN_ANY, every one)
 #define CE_NAC_DIGITS	3
 
 // A hex digit's value ('0'-'9', 'A'-'F')
@@ -2778,7 +2841,7 @@ static const struct { uint8_t off, len, bit; } ced_fields[CE_ZONES] = {
 // The Mode row's steps, in the order OK goes through them (channel-modes.md 2.4): the plain modes, the air modes, then
 // a kind of its own (a trunked channel). Each is offered where it can run; the step back to the one the channel was
 // opened with restores it as stored (its system, its NAC or RAN), so a slip never costs a channel its mode
-enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_YSF, CED_KIND, CED_STEPS };
+enum { CED_FM, CED_DMR, CED_P25, CED_NXDN, CED_YSF, CED_M17, CED_KIND, CED_STEPS };
 
 static uint8_t ced_step_of(const channel_t *ch)
 {
@@ -2788,12 +2851,14 @@ static uint8_t ced_step_of(const channel_t *ch)
 		return CED_NXDN;
 	if (ced_is_ysf(ch))
 		return CED_YSF;
+	if (ced_is_m17(ch))
+		return CED_M17;
 	if (ch->kind != CODEPLUG_KIND_NONE)
 		return CED_KIND;
 	return CONFIG_DMR && ch->mode == RADIO_MODE_DMR ? CED_DMR : CED_FM;
 }
 
-// Whether OK may step to s. A listen band is FM (AM) only. P25, NXDN and YSF where the board runs them, as the VFO's mode
+// Whether OK may step to s. A listen band is FM (AM) only. P25, NXDN, YSF and M17 where the board runs them, as the VFO's mode
 // tile (ui_svc_features), and not for Copy here: it writes through the zone job, which takes the source's tag and has
 // no block of its own. A kind only back to the one it was opened with: its system can't be picked here
 static bool ced_step_ok(uint8_t s, bool listen)
@@ -2813,12 +2878,14 @@ static bool ced_step_ok(uint8_t s, bool listen)
 		return !listen && (orig || (!into && (feats() & UI_FEAT_NXDN) != 0));
 	case CED_YSF:
 		return !listen && (orig || (!into && (feats() & UI_FEAT_YSF) != 0));
+	case CED_M17:
+		return !listen && (orig || (!into && (feats() & UI_FEAT_M17) != 0));
 	default:
 		return !listen && orig;
 	}
 }
 
-// c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25, NXDN or YSF channel with
+// c in step s: as stored for the step it was opened with, else plain FM or DMR, or a new P25, NXDN, YSF or M17 channel with
 // the default settings (Save writes its tag)
 static void ced_step_set(channel_t *c, uint8_t s)
 {
@@ -2826,7 +2893,7 @@ static void ced_step_set(channel_t *c, uint8_t s)
 		c->kind = ced_orig.kind;
 		c->system = ced_orig.system;
 		c->mode = ced_orig.mode;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 		ced_air = ced_air_orig;
 #endif
 		return;
@@ -2855,11 +2922,18 @@ static void ced_step_set(channel_t *c, uint8_t s)
 		ced_air_default(RADIO_MODE_YSF);	// DG-ID 0 both ways: sends 0, hears every DG-ID
 	}
 #endif
+#if CONFIG_M17
+	if (s == CED_M17) {
+		c->kind = CODEPLUG_KIND_M17;
+		c->mode = RADIO_MODE_M17;
+		ced_air_default(RADIO_MODE_M17);
+	}
+#endif
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// The NAC, RAN or transmit DG-ID row (CE_CODE), the receive DG-ID's, the voice's (DN / VW) and the rate's: what the block holds for them;
-// all of it in a mode the channel wasn't stored in
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+// The NAC, RAN, transmit DG-ID or access number row (CE_CODE), the receive DG-ID's or access number's, the voice's
+// (DN / VW), the destination's and the rate's: what the block holds for them; all of it in a mode the channel wasn't stored in
 static bool ced_air_changed(uint8_t r)
 {
 	if (ced_step_of(&ced_ch) != ced_step_of(&ced_orig))
@@ -2878,6 +2952,11 @@ static bool ced_air_changed(uint8_t r)
 	if (ced_is_ysf(&ced_ch))
 		return r == CE_CODE ? a->ysf.tx_dgid != b->ysf.tx_dgid : r == CE_RX_DGID ? a->ysf.rx_dgid != b->ysf.rx_dgid :
 		       r == CE_YSF_VOICE && a->ysf.tx_vw != b->ysf.tx_vw;
+#endif
+#if CONFIG_M17
+	if (ced_is_m17(&ced_ch))
+		return r == CE_CODE ? a->m17.tx_can != b->m17.tx_can : r == CE_RX_DGID ? a->m17.rx_can != b->m17.rx_can :
+		       r == CE_DST && strcmp(a->m17.dst, b->m17.dst) != 0;
 #endif
 	(void)a;
 	(void)b;
@@ -2903,8 +2982,8 @@ static bool ced_changed(uint8_t r)
 	if (r == CE_AES)
 		return ced_ch.kind != ced_orig.kind || ced_ch.system != ced_orig.system || ced_ch.aes_ref != ced_orig.aes_ref;
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-	if (r == CE_CODE || r == CE_RX_DGID || r == CE_YSF_VOICE || r == CE_RATE)
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+	if (r == CE_CODE || r == CE_RX_DGID || r == CE_YSF_VOICE || r == CE_DST || r == CE_RATE)
 		return ced_air_changed(r);
 #endif
 	const uint8_t *a = (const uint8_t *)&ced_ch + ced_fields[r].off, *b = (const uint8_t *)&ced_orig + ced_fields[r].off;
@@ -2921,7 +3000,7 @@ static bool ced_changed(uint8_t r)
 }
 
 // RX in a receive-only band (the air band, broadcast FM: docs/spec/airband-and-broadcast.md 2): the copy becomes RX
-// only, and FM (AM there) in a listen band, which is all the radio does there: a P25, NXDN or YSF channel becomes a
+// only, and FM (AM there) in a listen band, which is all the radio does there: a P25, NXDN, YSF or M17 channel becomes a
 // plain one (the radio core refuses those modes there), and Save asks before a stored one loses its tag
 static void ced_rx_band(channel_t *c)
 {
@@ -2930,7 +3009,7 @@ static void ced_rx_band(channel_t *c)
 	c->rx_only = true;
 	c->tx_hz = c->rx_hz;
 	if (radio_listen_band(c->rx_hz)) {
-		if (ced_is_p25(c) || ced_is_nxdn(c) || ced_is_ysf(c)) {
+		if (ced_is_p25(c) || ced_is_nxdn(c) || ced_is_ysf(c) || ced_is_m17(c)) {
 			c->kind = CODEPLUG_KIND_NONE;
 			c->system = CODEPLUG_SYSTEM_NONE;
 		}
@@ -2960,7 +3039,7 @@ static void ced_from_view(void)
 #endif
 
 // ced_air for ch: a stored channel's block, read at number (before a copy's rename: the tag is the source's name's); a
-// plain channel in P25, NXDN or YSF, the radio's settings from its view
+// plain channel in P25, NXDN, YSF or M17, the radio's settings from its view
 static void ced_air_read(uint16_t number, const channel_t *ch)
 {
 #if CONFIG_DMR_AES && CONFIG_CHANNEL_EDIT
@@ -2968,7 +3047,7 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 	ui_svc_next_aes_key(&first);
 	ced_keys_available = first.kind == CODEPLUG_KIND_DMR_AES;
 #endif
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	const radio_view_t *v = ui_view();
 	bool here = ch->kind == CODEPLUG_KIND_NONE && (v->vfo ? number == 0 : v->channel_number == number);
 	memset(&ced_air, 0, sizeof ced_air);
@@ -3012,6 +3091,14 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 		}
 	}
 #endif
+#if CONFIG_M17
+	if (ced_is_m17(ch)) {
+		if (!m17_chan_load(number, ch, &ced_air.m17))
+			ced_air_default(RADIO_MODE_M17);
+		if (v->ch.mode == RADIO_MODE_M17 && here)
+			ui_menus_m17_now(&ced_air.m17);
+	}
+#endif
 #if CONFIG_CHANNEL_EDIT
 	ced_air_orig = ced_air;
 #endif
@@ -3024,7 +3111,8 @@ static void ced_air_read(uint16_t number, const channel_t *ch)
 static void ced_build(void)
 {
 	bool listen = radio_listen_band(ced_ch.rx_hz);
-	bool p25 = ced_is_p25(&ced_ch), nxdn = ced_is_nxdn(&ced_ch), ysf = ced_is_ysf(&ced_ch), air = p25 || nxdn || ysf;
+	bool p25 = ced_is_p25(&ced_ch), nxdn = ced_is_nxdn(&ced_ch), ysf = ced_is_ysf(&ced_ch), m17 = ced_is_m17(&ced_ch);
+	bool call = ysf || m17, air = p25 || nxdn || call;
 	bool dmr = CONFIG_DMR && ced_ch.mode == RADIO_MODE_DMR && !listen && !air;
 	bool edit = CONFIG_CHANNEL_EDIT;
 	bool fresh = false, changed = false, into = false;
@@ -3042,12 +3130,14 @@ static void ced_build(void)
 		bool fm_only = r == CE_BW || r == CE_RX_TONE || r == CE_TX_TONE || r == CE_VOX || r == CE_BURST;
 		bool dmr_only = r >= CE_CC && r <= CE_ALIAS2;
 		bool tone = r == CE_RX_TONE || r == CE_TX_TONE;
-		// P25, NXDN and YSF: no sub-audio tones or width; of the digital rows the talk target and unit ID (not
-		// YSF's: it names us by callsign), P25's talkaround; the NAC, RAN or DG-IDs, NXDN's rate
-		bool air_row = air && ((r == CE_CONTACT && CONFIG_DMR && !ysf) || (r == CE_ID && !ysf) || (r == CE_DMO && p25) ||
-				       (r == CE_CODE && !into) || ((r == CE_RX_DGID || r == CE_YSF_VOICE) && ysf && !into) ||
+		// The air modes: no sub-audio tones or width; of the digital rows the talk target and unit ID (not where
+		// callsigns name us: YSF, M17), P25's talkaround; the NAC, RAN, DG-IDs or access numbers, YSF's voice,
+		// M17's destination, NXDN's rate
+		bool air_row = air && ((r == CE_CONTACT && CONFIG_DMR && !call) || (r == CE_ID && !call) || (r == CE_DMO && p25) ||
+				       (r == CE_CODE && !into) || (r == CE_RX_DGID && call && !into) ||
+				       (r == CE_YSF_VOICE && ysf && !into) || (r == CE_DST && m17 && !into) ||
 				       (r == CE_RATE && nxdn && !into));
-		if (r == CE_CODE || r == CE_RX_DGID || r == CE_YSF_VOICE || r == CE_RATE ? !air_row : air && (fm_only || (dmr_only && !air_row)))
+		if (r == CE_CODE || r == CE_RX_DGID || r == CE_YSF_VOICE || r == CE_DST || r == CE_RATE ? !air_row : air && (fm_only || (dmr_only && !air_row)))
 			continue;
 		if (!air_row && ((fm_only && dmr) || (tone && listen) || (dmr_only && !dmr) || (r == CE_MODE && !CONFIG_DMR)))
 			continue;
@@ -3197,8 +3287,8 @@ static int32_t ced_val_or(int32_t stored)
 #endif
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-// The NAC (hex) or RAN, received then sent where they differ ("F7E/293"), or the DG-ID sent; editing, the value on
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+// The NAC (hex) or RAN, received then sent where they differ ("F7E/293"), or the DG-ID or access number sent; editing, the value on
 // the spinner
 static void sb_ced_code(sbuf_t *b, const channel_t *ch, bool editing)
 {
@@ -3219,6 +3309,10 @@ static void sb_ced_code(sbuf_t *b, const channel_t *ch, bool editing)
 #if CONFIG_YSF
 	if (ced_is_ysf(ch))
 		rx = tx = ced_air.ysf.tx_dgid;	// the DG-ID sent; the one heard has its own row
+#endif
+#if CONFIG_M17
+	if (ced_is_m17(ch))
+		rx = tx = ced_air.m17.tx_can;	// the same
 #endif
 #if CONFIG_CHANNEL_EDIT
 	if (editing)
@@ -3244,7 +3338,7 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 {
 	static const tr_id_t labels[CE_COUNT] = { TRN(LABEL_NAME, "Name"), TRN(CHAN_LABEL_NUMBER, "Number"),
 		TRN(LABEL_MODE, "Mode"), TRX(CHAN_LABEL_NAC, "NAC"), TRX(YSF_LABEL_RX_DGID, "RX DG-ID"),
-		TRN(QUICK_LABEL_VOICE, "Voice"), TRN(CHAN_LABEL_RATE, "Rate"), TRX(CHAN_LABEL_RX, "RX"), TRX(CHAN_LABEL_TX, "TX"), TRN(LABEL_POWER, "Power"),
+		TRN(QUICK_LABEL_VOICE, "Voice"), TRN(CHAN_LABEL_DESTINATION, "Destination"), TRN(CHAN_LABEL_RATE, "Rate"), TRX(CHAN_LABEL_RX, "RX"), TRX(CHAN_LABEL_TX, "TX"), TRN(LABEL_POWER, "Power"),
 		TRN(WORD_RX_ONLY, "RX only"), TRN(CHAN_LABEL_BANDWIDTH, "Bandwidth"),
 		TRN(CHAN_LABEL_RX_TONE, "RX CTCSS/DCS"), TRN(CHAN_LABEL_TX_TONE, "TX CTCSS/DCS"), TRX(WORD_VOX, "VOX"),
 		TRN(WORD_TONE_BURST, "Tone burst"), TRN(CHAN_AES_KEY, "AES key"), TRN(CHAN_LABEL_COLOR_CODE, "Color code"),
@@ -3269,7 +3363,8 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		it->flags |= UI_ITEM_TEMP;
 #endif
 	str_copy(it->label, sizeof it->label, r == CE_DMO && ced_is_p25(ch) ? TR(CHAN_LABEL_TALKAROUND, "Talkaround") :
-		r == CE_CODE && ced_is_nxdn(ch) ? "RAN" : r == CE_CODE && ced_is_ysf(ch) ? "TX DG-ID" : tr(labels[r]));
+		r == CE_CODE && ced_is_nxdn(ch) ? "RAN" : r == CE_CODE && ced_is_ysf(ch) ? "TX DG-ID" :
+		r == CE_CODE && ced_is_m17(ch) ? "TX CAN" : r == CE_RX_DGID && ced_is_m17(ch) ? "RX CAN" : tr(labels[r]));
 #if CONFIG_ZONE_SHARE
 	if (r == CE_SHARE && !(feats() & UI_FEAT_ZONE_SHARE))
 		it->flags |= UI_ITEM_DIM;
@@ -3303,6 +3398,8 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 			sb_str(&b, "NXDN");
 		else if (ced_is_ysf(ch))
 			sb_str(&b, "YSF");
+		else if (ced_is_m17(ch))
+			sb_str(&b, "M17");
 		else if (ch->kind != CODEPLUG_KIND_NONE)
 			sb_str(&b, codeplug_kind_name(ch->kind));
 		else if (radio_am_tx_refused(ch->rx_hz))
@@ -3310,14 +3407,29 @@ static void chinfo_item(uint16_t i, ui_item_t *it)
 		else
 			sb_str(&b, ch->mode == RADIO_MODE_DMR && !radio_listen_band(ch->rx_hz) ? "DMR" : "FM");
 		break;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	case CE_CODE:
 		sb_ced_code(&b, ch, editing);
 		break;
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 	case CE_RX_DGID:
+#if CONFIG_M17
+		if (ced_is_m17(ch)) {
+			sb_can(&b, (uint8_t)(editing ? ced_val_or(ced_air.m17.rx_can) : ced_air.m17.rx_can));
+			break;
+		}
+#endif
+#if CONFIG_YSF
 		sb_u32(&b, (uint32_t)(editing ? ced_val_or(ced_air.ysf.rx_dgid) : ced_air.ysf.rx_dgid), 1);
+#endif
 		break;
+#endif
+#if CONFIG_M17
+	case CE_DST:
+		sb_str(&b, ced_air.m17.dst[0] ? ced_air.m17.dst : "@ALL");
+		break;
+#endif
+#if CONFIG_YSF
 	case CE_YSF_VOICE:
 		sb_str(&b, ced_air.ysf.tx_vw ? "VW" : "DN");
 		break;
@@ -3475,9 +3587,9 @@ static const char *ced_problem(void)
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && radio_listen_band(c->rx_hz))
 		return TR(CHAN_WHY_RX_ONLY_BAND_SET_FM, "Receive only band: set FM");
 	// The contact is whom PTT calls, so a channel that never transmits needs none
-	// (P25 and NXDN: none is talk group 1; YSF sends its DG-ID)
+	// (P25 and NXDN: none is talk group 1; YSF sends its DG-ID, M17 has a destination of its own)
 	if (CONFIG_DMR && c->mode == RADIO_MODE_DMR && !c->rx_only && c->contact == 0 && !ced_is_p25(c) && !ced_is_nxdn(c) &&
-	    !ced_is_ysf(c))
+	    !ced_is_ysf(c) && !ced_is_m17(c))
 		return TR(CHAN_WHY_PICK_TX_CONTACT, "Pick a TX contact first");
 #if CONFIG_NXDN
 	// A DMR channel's own ID kept when the Mode row made it NXDN: past NXDN's range, as the ID row refuses it
@@ -3503,12 +3615,12 @@ static bool ced_write(uint16_t num, bool as_new)
 	}
 #endif
 	(void)as_new;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
-	// A changed NAC, RAN, DG-ID, YSF voice or rate goes with the channel, as does the whole block of one the Mode row
-	// made P25, NXDN or YSF; unchanged, the tag is written as without the editor (a plain channel in P25, NXDN or YSF
-	// takes the radio's settings, a copy its source's tag)
-	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch) || ced_is_ysf(&ced_ch)) &&
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
+	// A changed row of the block goes with the channel, as does the whole block of one the Mode row made P25, NXDN, YSF
+	// or M17; unchanged, the tag is written as without the editor (a plain channel in one of these modes takes the radio's settings, a copy its source's tag)
+	if ((ced_is_p25(&ced_ch) || ced_is_nxdn(&ced_ch) || ced_is_ysf(&ced_ch) || ced_is_m17(&ced_ch)) &&
 	    (ced_air_changed(CE_CODE) || ced_air_changed(CE_RX_DGID) || ced_air_changed(CE_YSF_VOICE) ||
+	     ced_air_changed(CE_DST) ||
 	     ced_air_changed(CE_RATE)))
 		return ui_svc_write_channel_air(num, &ced_ch, ced_src, &ced_air);
 #endif
@@ -3548,7 +3660,7 @@ static void ced_save(bool as_new)
 	ced_src = num;
 	ui_frame()->arg = num;
 	ced_orig = ced_ch;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	ced_air_orig = ced_air;
 #endif
 	sbuf_t b;
@@ -3593,7 +3705,9 @@ static void ced_spin(int dir)
 	case CE_RX_DGID:
 	case CE_CODE:
 		if (!ced_is_p25(&ced_ch)) {
-			ced_val = ced_is_ysf(&ced_ch) ? (ced_val + dir + CE_DGID_N) % CE_DGID_N : (ced_val + dir + CE_RAN_N) % CE_RAN_N;
+			int32_t n = ced_is_m17(&ced_ch) ? CE_CAN_N + (ced_edit == CE_RX_DGID) :
+				    ced_is_ysf(&ced_ch) ? CE_DGID_N : CE_RAN_N;
+			ced_val = (ced_val + dir + n) % n;
 		} else if (ced_len > 0) {
 			// The last hex digit typed steps through 0-F: the keys type 0-9 only
 			char *d = &ced_digits[ced_len - 1];
@@ -3660,12 +3774,13 @@ static void ced_digit(char d)
 			ced_digits[ced_len] = 0;
 			break;
 		}
-		// An NXDN RAN and a DG-ID are typed as a color code
+		// An NXDN RAN, a DG-ID and an M17 access number are typed as a color code (Any is a step past 15)
 		// fall through
 	case CE_RX_DGID:
 	case CE_CC:
 	case CE_TOT: {
 		int32_t hi = ced_edit == CE_CC ? 15 :
+			     ced_edit != CE_TOT && ced_is_m17(&ced_ch) ? CE_CAN_N - 1 :
 			     ced_edit == CE_RX_DGID ? CE_DGID_N - 1 :
 			     ced_edit == CE_CODE ? (ced_is_ysf(&ced_ch) ? CE_DGID_N - 1 : CE_RAN_N - 1) : CE_TOT_MAX;
 		v = ced_typed ? v : d - '0';
@@ -3678,7 +3793,7 @@ static void ced_digit(char d)
 	}
 }
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 // The NAC or RAN into the block, both ways; the NAC that takes every NAC (F7E) and RAN 0 for receiving only. False:
 // not one a radio uses (a toast says so)
 static bool ced_commit_code(void)
@@ -3712,12 +3827,29 @@ static bool ced_commit_code(void)
 		return true;
 	}
 #endif
+#if CONFIG_M17
+	if (ced_is_m17(&ced_ch)) {
+		if (ced_edit == CE_RX_DGID)
+			ced_air.m17.rx_can = v == UI_CAN_ANY ? M17_CP_CAN_ANY : (uint8_t)v;
+		else
+			ced_air.m17.tx_can = (uint8_t)v;
+		return true;
+	}
+#endif
 #if CONFIG_NXDN
 	ced_air.nxdn.rx_ran = (uint8_t)v;
 	if (v != 0)
 		ced_air.nxdn.tx_ran = (uint8_t)v;
 #endif
 	return true;
+}
+#endif
+
+#if CONFIG_M17
+static void ced_dst_kept(void)
+{
+	if (m17_dst_typed())
+		strcpy(ced_air.m17.dst, m17_dst);
 }
 #endif
 
@@ -3755,7 +3887,7 @@ static void ced_commit(void)
 		if (ced_len > 0)
 			c->dmr_id = (uint32_t)ced_val;	// 0 = the radio's
 		break;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	case CE_CODE:
 	case CE_RX_DGID:
 		if (!ced_commit_code())
@@ -3914,7 +4046,7 @@ static void chinfo_select(uint16_t i, bool hold)
 		ced_val = r == CE_CC ? c->color_code : c->tot_s;
 		ced_typed = false;
 		break;
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 	case CE_CODE:
 		ced_edit = r;
 		ced_len = 0;
@@ -3931,14 +4063,32 @@ static void chinfo_select(uint16_t i, bool hold)
 		if (ced_is_ysf(c))
 			ced_val = ced_air.ysf.tx_dgid;
 #endif
+#if CONFIG_M17
+		if (ced_is_m17(c))
+			ced_val = ced_air.m17.tx_can;
+#endif
 		break;
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 	case CE_RX_DGID:
 		ced_edit = r;
 		ced_len = 0;
 		ced_typed = false;
-		ced_val = ced_air.ysf.rx_dgid;
+#if CONFIG_YSF
+		if (ced_is_ysf(c))
+			ced_val = ced_air.ysf.rx_dgid;
+#endif
+#if CONFIG_M17
+		if (ced_is_m17(c))
+			ced_val = ced_air.m17.rx_can > M17_CP_CAN_MAX ? UI_CAN_ANY : ced_air.m17.rx_can;
+#endif
 		break;
+#endif
+#if CONFIG_M17
+	case CE_DST:
+		m17_dst_open(ced_air.m17.dst, ced_dst_kept);
+		break;
+#endif
+#if CONFIG_YSF
 	case CE_YSF_VOICE: ced_air.ysf.tx_vw = !ced_air.ysf.tx_vw; break;
 #endif
 #if CONFIG_NXDN
@@ -5058,13 +5208,16 @@ enum {
 	MY_ID,
 #endif
 	MY_NAME, MY_BOOT1, MY_BOOT2,
+#if CONFIG_AIR_CALLSIGN
+	MY_CALL,	// what YSF and M17 send (docs/spec/ysf-codeplug.md 1)
+#endif
 #if CONFIG_YSF
-	MY_YSF_CALL, MY_RID,	// read only: what YSF sends about this radio (docs/spec/ysf.md 6)
+	MY_RID,		// read only: this radio's YSF radio ID (docs/spec/ysf.md 6)
 #endif
 	MY_COUNT };
 static const uint8_t my_names[] = { [MY_NAME] = UI_NAME_RADIO, [MY_BOOT1] = UI_NAME_BOOT1, [MY_BOOT2] = UI_NAME_BOOT2,
-#if CONFIG_YSF
-	[MY_YSF_CALL] = UI_NAME_YSF_CALL,
+#if CONFIG_AIR_CALLSIGN
+	[MY_CALL] = UI_NAME_YSF_CALL,
 #endif
 };
 static char my_text[CODEPLUG_NAME_LEN + 1];	// the name being typed, then shown until the codeplug's serial moves on
@@ -5119,19 +5272,22 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
 		return;
 	}
 #endif
-#if CONFIG_YSF
-	if (i == MY_YSF_CALL) {
-		char call[RADIO_YSF_CALL_LEN + 1];
+#if CONFIG_AIR_CALLSIGN
+	if (i == MY_CALL) {
+		char call[CODEPLUG_NAME_LEN + 1];
 
-		// What YSF sends: the one typed here (shown until it is in the codeplug); None: PTT refused on YSF
-		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_YSF_CALLSIGN, "YSF callsign"));
+		// What YSF and M17 send: the one typed here (shown until it is in the codeplug); None: PTT refused on them
+		str_copy(it->label, sizeof it->label, CONFIG_M17 ? TR(TEXT_TITLE_CALLSIGN, "Callsign") :
+			TR(MYID_LABEL_YSF_CALLSIGN, "YSF callsign"));
 		if (my_text_row == i && codeplug_serial() == my_text_serial)
 			strcpy(call, my_text);
 		else
-			ui_svc_ysf_callsign(call);
+			ui_svc_name_get(UI_NAME_YSF_CALL, call);
 		sb_str(&b, call[0] != 0 ? call : TR(VALUE_NONE, "None"));
 		return;
 	}
+#endif
+#if CONFIG_YSF
 	if (i == MY_RID) {
 		char rid[RADIO_YSF_RID_LEN + 1];
 		bool weak;
@@ -5170,7 +5326,7 @@ static const char *dmr_id_body(void)
 #if CONFIG_CHANNEL_EDIT
 static void my_text_kept(void)
 {
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 	if (my_names[my_text_row] == UI_NAME_YSF_CALL) {
 		// A callsign: letters, digits, '-' and '/' (ysf-codeplug.md 1); empty: none
 		for (char *p = my_text; *p; p++) {
@@ -5251,7 +5407,7 @@ static void dmr_id_select(uint16_t i, bool hold)
 	my_text_row = (uint8_t)i;
 	my_text_serial = codeplug_serial() - 1u;	// shown from the codeplug until it is kept
 	ui_text_open(my_text, my_names[i] == UI_NAME_RADIO ? CODEPLUG_RADIO_NAME_LEN :
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 		     my_names[i] == UI_NAME_YSF_CALL ? YSF_CP_CALL_LEN :
 #endif
 		     CODEPLUG_NAME_LEN);

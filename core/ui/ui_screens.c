@@ -1234,6 +1234,16 @@ static bool talk_text(const radio_view_t *v, sbuf_t *b, color_t *c)
 		sb_str(b, sub);
 		sb_str(b, TEXT_ALT_CLOSE);
 #endif
+#if CONFIG_M17
+	} else if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_NO_CALL) != 0) {
+		sb_str(b, TR(HOME_STATE_NO_CALLSIGN, "No callsign"));	// PTT refused until the codeplug has one
+		*c = ui_col.warn;
+	} else if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_NO_DST) != 0) {
+		sb_str(b, TR(HOME_STATE_BAD_DESTINATION, "Bad destination"));	// PTT refused: it has no address
+		*c = ui_col.warn;
+	} else if (v->ch.mode == RADIO_MODE_M17) {
+		sb_str(b, v->m17.talk);
+#endif
 	} else {
 		return false;
 	}
@@ -1349,6 +1359,20 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
 		sb_init(&b, buf, sizeof buf);
 		sb_str(&b, "RX DG ");
 		sb_u32(&b, v->ysf.rx_dgid, 2);
+		if (x + gfx_text_width(f, buf) <= w)
+			gfx_text(f, x, y, buf, ui_col.fg);
+#endif
+		return;
+	}
+	if (v->ch.mode == RADIO_MODE_M17) {
+		// The same for M17: the power and the access number heard
+		if (pw_temp)
+			x = gfx_text(f, x, y, GLYPH_DOT, ui_col.warn);
+		x = gfx_text(f, x, y, ui_power_name(v->power, v->ch.tx_hz), pw_temp ? ui_col.warn : ui_col.fg) + f->w;
+#if CONFIG_M17
+		sb_init(&b, buf, sizeof buf);
+		sb_str(&b, "RX CAN ");
+		sb_can(&b, v->m17.rx_can);
 		if (x + gfx_text_width(f, buf) <= w)
 			gfx_text(f, x, y, buf, ui_col.fg);
 #endif
@@ -2105,8 +2129,18 @@ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
 	row_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, w, who, where, ui_col.fg, ui_col.dim, false);
 }
 
-#if CONFIG_YSF
-void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call)
+#if CONFIG_M17
+void sb_can(sbuf_t *b, uint8_t can)
+{
+	if (can > RADIO_M17_CAN_MAX)
+		sb_str(b, TR(VALUE_ANY, "Any"));
+	else
+		sb_u32(b, can, 1);
+}
+#endif
+
+#if CONFIG_AIR_CALLSIGN
+void sb_air_caller(sbuf_t *b, uint8_t sub, const char *call)
 {
 	static const char *const pre[] = { "", "DN: ", "VW: ", "DATA: " };	// by RADIO_YSF_SUB_*
 
@@ -2116,7 +2150,7 @@ void sb_ysf_caller(sbuf_t *b, uint8_t sub, const char *call)
 
 // How far and which way at the right end of row y, shorter when room says so, left out when it doesn't fit. Returns the
 // pixels taken
-static int ysf_range(const font_t *f, int y, int room, uint32_t dist_m, uint16_t bearing, color_t c)
+static int draw_range(const font_t *f, int y, int room, uint32_t dist_m, uint16_t bearing, color_t c)
 {
 	char s[40], fit[40];
 	sbuf_t b;
@@ -2137,28 +2171,28 @@ static int ysf_range(const font_t *f, int y, int room, uint32_t dist_m, uint16_t
 	return rw + f->w;
 }
 
-// Activity on Home, YSF idle: the last YSF call heard (ui_state_t.ysf_last), as DMR's: "DN: N1ABC 12.3 km NE" / "11s ago"
-static void draw_last_heard_ysf(const ui_state_t *s, int y)
+// Activity on Home, YSF or M17 idle: the last call heard in this mode (ui_state_t.call_last), as DMR's: "DN: N1ABC 12.3 km NE" / "11s ago"
+static void draw_last_heard_call(const radio_view_t *v, const ui_state_t *s, int y)
 {
 	const font_t *sm = ui_layout.small;
 	int w = gfx_width();
 	char who[24], where[32], fit[48];
 	sbuf_t b;
 
-	if (s->ysf_last_ms == 0) {
+	if (s->call_last_ms == 0 || s->call_last_mode != v->ch.mode) {
 		gfx_text(sm, 0, y + (ui_layout.activity_h - sm->h) / 2, TR(EMPTY_NO_CALLS_HEARD, "No calls heard yet"),
 			ui_col.dim);
 		return;
 	}
 	sb_init(&b, who, sizeof who);
-	sb_ysf_caller(&b, s->ysf_last_sub, s->ysf_last);
+	sb_air_caller(&b, s->call_last_sub, s->call_last);
 	sb_init(&b, where, sizeof where);
-	sb_age(&b, s->now_ms - s->ysf_last_ms);
+	sb_age(&b, s->now_ms - s->call_last_ms);
 	if (ui_layout.activity_h >= 2 * sm->h) {
 		gfx_text_fit(sm, who, w, fit, sizeof fit);
 		int cx = gfx_text(sm, 0, y, fit, ui_col.fg);
-		if (s->ysf_last_range)
-			ysf_range(sm, y, w - cx - sm->w, s->ysf_last_m, s->ysf_last_bearing, ui_col.fg);
+		if (s->call_last_range)
+			draw_range(sm, y, w - cx - sm->w, s->call_last_m, s->call_last_bearing, ui_col.fg);
 		gfx_text_fit(sm, where, w, fit, sizeof fit);
 		gfx_text(sm, 0, y + sm->h, fit, ui_col.dim);
 		return;
@@ -2331,15 +2365,15 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
 #endif
 
 #if CONFIG_AIR
-// A P25, NXDN or YSF call coming in (air_call): whether one is heard now, and its fields. YSF names its caller by
-// callsign (call, "" until heard) and its target by DG-ID: dgid >= 0
+// A P25, NXDN, YSF or M17 call coming in (air_call): whether one is heard now, and its fields. YSF and M17 name the
+// caller by callsign (call, "" until heard); the target is YSF's DG-ID (dgid >= 0) or M17's callsign (to)
 typedef struct {
 	bool played, enc, unit;
 	uint32_t src, dst;
-#if CONFIG_YSF
-	bool not_dn, data;
-	uint8_t sub;		// RADIO_YSF_SUB_*
-	const char *call;
+#if CONFIG_AIR_CALLSIGN
+	bool not_dn, not_voice, data;
+	uint8_t sub;		// RADIO_YSF_SUB_*, UI_CALL_PLAIN
+	const char *call, *to;
 	int16_t dgid;
 	bool range;		// the caller's distance is known
 	uint32_t dist_m;
@@ -2350,8 +2384,20 @@ typedef struct {
 static bool air_call(const radio_view_t *v, air_call_t *c)
 {
 	memset(c, 0, sizeof *c);
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 	c->dgid = -1;
+#endif
+#if CONFIG_M17
+	if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0) {
+		c->played = (v->m17.flags & RADIO_M17_PLAYED) != 0;
+		c->not_voice = (v->m17.flags & RADIO_M17_NOT_VOICE) != 0;
+		c->sub = UI_CALL_PLAIN;
+		c->call = v->m17.src;
+		c->to = v->m17.dst;
+		return true;
+	}
+#endif
+#if CONFIG_YSF
 	if (v->ch.mode == RADIO_MODE_YSF && (v->ysf.flags & RADIO_YSF_RX) != 0) {
 		c->played = (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
 		c->not_dn = (v->ysf.flags & RADIO_YSF_NOT_DN) != 0;
@@ -2399,10 +2445,12 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 	char buf[64], fit[48];
 	sbuf_t b;
 
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 	if (!c->played && !c->data) {
 		gfx_text_fit(f, c->enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
 			c->not_dn ? TR(CALL_WHY_NOT_DN, "Not DN voice: not played") :
+			c->not_voice ? TR(CALL_WHY_NOT_VOICE, "Not voice: not played") :
+			c->to != NULL ? TR(CALL_WHY_OTHER_CAN, "Other CAN: not played") :
 			c->dgid >= 0 ? TR(CALL_WHY_OTHER_DGID, "Other DG-ID: not played") :
 			TR(CALL_WHY_OTHER_TG, "Other TG: not played"), gfx_width(), fit, sizeof fit);
 		gfx_text(f, 0, y, fit, ui_col.warn);
@@ -2416,15 +2464,24 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
 		return;
 	}
 #endif
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 	if (c->call != NULL) {
-		// YSF: what it is and the callsign, at the right how far and which way when its position is known
+		// YSF: what it is and the callsign, at the right how far and which way when its position is known. M17:
+		// the caller and whom it calls, the caller alone where both don't fit
 		int room = gfx_width();
 
 		sb_init(&b, buf, sizeof buf);
-		sb_ysf_caller(&b, c->sub, c->call);
+		sb_air_caller(&b, c->sub, c->call);
+		if (c->to != NULL && c->to[0]) {
+			sb_str(&b, " " GLYPH_ARROW " ");
+			sb_str(&b, c->to);
+			if (gfx_text_width(f, buf) > room) {
+				sb_init(&b, buf, sizeof buf);
+				sb_air_caller(&b, c->sub, c->call);
+			}
+		}
 		if (c->range)
-			room -= ysf_range(f, y, room - gfx_text_width(f, buf) - f->w, c->dist_m, c->bearing, ui_col.rx);
+			room -= draw_range(f, y, room - gfx_text_width(f, buf) - f->w, c->dist_m, c->bearing, ui_col.rx);
 		gfx_text_fit(f, buf, room, fit, sizeof fit);
 		gfx_text(f, 0, y, fit, ui_col.rx);
 		return;
@@ -2571,9 +2628,9 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
 			break;
 		}
 #endif
-#if CONFIG_YSF
-		if (v->ch.mode == RADIO_MODE_YSF) {
-			draw_last_heard_ysf(s, y);
+#if CONFIG_AIR_CALLSIGN
+		if (v->ch.mode == RADIO_MODE_YSF || v->ch.mode == RADIO_MODE_M17) {
+			draw_last_heard_call(v, s, y);
 			break;
 		}
 #endif
@@ -3090,7 +3147,7 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, 
 		}
 		dual_row3(p, dual_r3, sizeof dual_r3);
 		color_t c3 = ui_col.dim;
-#if CONFIG_YSF
+#if CONFIG_AIR_CALLSIGN
 		// A YSF caller's distance that had no room in row 2 (fit: the caller as drawn there)
 		if (rx && p->range) {
 			bool more;
@@ -3972,6 +4029,15 @@ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
 	if (CONFIG_YSF && v->ch.mode == RADIO_MODE_YSF && kind == QT_MONITOR && !v->vfo)
 		return QT_YSF_GPS;	// the monitor opens FM's audio only. The VFO's tile 5 stays TX freq: there it is
 					// in Settings > Location only (ysf.md 5.6)
+	if (CONFIG_M17 && v->ch.mode == RADIO_MODE_M17) {
+		// The same tiles on M17: no squelch gates it, and it has no tones or width
+		if (kind == QT_SQUELCH)
+			return QT_M17_RX_CAN;
+		if (kind == QT_TONE)
+			return QT_M17_DST;
+		if (kind == QT_BANDWIDTH)
+			return QT_M17_TX_CAN;
+	}
 	if (v->vfo && (kind == QT_MONITOR || kind == QT_PRIVACY))
 		return QT_SPLIT;	// the VFO's TX frequency; Monitor stays on its key, privacy on channels
 	return kind;
@@ -4014,6 +4080,8 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		[QT_RX_DGID] = TRX(QUICK_LABEL_RX_DGID, TEXT_ALT_OPEN "RX DG-ID" TEXT_ALT_NEXT "RX DG" TEXT_ALT_CLOSE),
 		[QT_YSF_VOICE] = TRN(QUICK_LABEL_VOICE, "Voice"),
 		[QT_YSF_GPS] = TRN(QUICK_LABEL_SEND_GPS, TEXT_ALT_OPEN "Send GPS" TEXT_ALT_NEXT "GPS TX" TEXT_ALT_CLOSE),
+		[QT_M17_RX_CAN] = TRX(LABEL_RX_CAN, "RX CAN"), [QT_M17_TX_CAN] = TRX(LABEL_TX_CAN, "TX CAN"),
+		[QT_M17_DST] = TRN(QUICK_LABEL_TALK_TO, TEXT_ALT_OPEN "Talk to" TEXT_ALT_NEXT "Talk" TEXT_ALT_CLOSE),
 	};
 	uint8_t kind = ui_quick_kind(tile, v);
 	bool editing = s->quick_edit && s->quick_focus == tile;
@@ -4110,10 +4178,10 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		return CONFIG_YSF;
 #if CONFIG_YSF
 	case QT_DGID:
-		sb_u32(&b, editing ? s->dgid_edit : v->ysf.tx_dgid, 2);
+		sb_u32(&b, editing ? s->code_edit : v->ysf.tx_dgid, 2);
 		return true;
 	case QT_RX_DGID:
-		sb_u32(&b, editing ? s->dgid_edit : v->ysf.rx_dgid, 2);
+		sb_u32(&b, editing ? s->code_edit : v->ysf.rx_dgid, 2);
 		return true;
 	case QT_YSF_VOICE:
 		sb_str(&b, v->ysf.tx_vw ? "VW" : "DN");
@@ -4122,6 +4190,17 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
 		// The radio-wide setting (Settings > Location): the same on every channel, kept over power off
 		sb_str(&b, ui_svc_setting_get(UI_SET_POS_YSF_CALLS) ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
 		return true;
+#endif
+#if CONFIG_M17
+	case QT_M17_RX_CAN:
+		sb_can(&b, editing ? s->code_edit : v->m17.rx_can);
+		return true;
+	case QT_M17_TX_CAN:
+		sb_can(&b, editing ? s->code_edit : v->m17.tx_can);
+		return true;
+	case QT_M17_DST:
+		sb_str(&b, v->m17.talk);
+		return CONFIG_CHANNEL_EDIT;	// it is typed
 #endif
 #if CONFIG_DMR
 	case QT_TIMESLOT:

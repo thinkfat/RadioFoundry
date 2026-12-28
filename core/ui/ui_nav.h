@@ -249,6 +249,12 @@ void ui_find_run(void);
 void ui_find_set(const char *q);
 const char *ui_find_query(void);
 
+#if CONFIG_M17
+// The M17 destination and access numbers in force, as a channel's block; typing the destination (quick settings)
+void ui_menus_m17_now(m17_chan_t *c);
+void ui_menus_m17_dst(void);
+#endif
+
 // Recent (ui_app.c): newest first
 #define UI_RECENT_MAX	12
 typedef struct {
@@ -259,15 +265,15 @@ typedef struct {
 	bool gps_range;		// the caller sent its position (ETSI GPS Info) and ours was known: how far, which way
 	uint16_t gps_bearing;
 	uint32_t gps_dist_m;
-#if CONFIG_YSF
-	bool ysf;		// a YSF call heard: name is the caller's callsign; no IDs, no DMR actions
-	uint8_t ysf_sub;	// ... what it was (RADIO_YSF_SUB_*)
+#if CONFIG_AIR_CALLSIGN
+	bool call;		// a YSF or M17 call heard: name is the caller's callsign; no IDs, no DMR actions
+	uint8_t call_sub;	// ... what it was (RADIO_YSF_SUB_*; M17: UI_CALL_PLAIN)
 #endif
 } ui_recent_t;
-#if CONFIG_YSF
-#define ui_recent_ysf(r)	((r)->ysf)
+#if CONFIG_AIR_CALLSIGN
+#define ui_recent_call(r)	((r)->call)
 #else
-#define ui_recent_ysf(r)	false
+#define ui_recent_call(r)	false
 #endif
 uint8_t ui_recent_count(void);
 const ui_recent_t *ui_recent_get(uint8_t i);

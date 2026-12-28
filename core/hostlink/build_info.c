@@ -235,7 +235,7 @@ static const char features[] =
 // there
 const char *build_modes_now(void)
 {
-#if CONFIG_YSF || CONFIG_M17
+#if CONFIG_AIR_CALLSIGN
 	// One buffer, rebuilt at each call: its callers copy it into their reply at once
 	static char modes[sizeof("P25,P25_TRUNK,NXDN,YSF,M17,")];
 
