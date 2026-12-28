@@ -35,6 +35,8 @@ static uint8_t rx_seq, rx_end_seq;
 static uint8_t tx_gen;
 static uint8_t tx_head, tx_tail;
 static uint16_t tx_boost_q8;	// imbeVoiceTxMic, set while the stream is stopped
+static bool tx_level;		// ... it was called: the offset is removed
+static int32_t cb_dc;		// the microphone's offset, Q8 (audio task)
 static uint8_t tx_mute, cb_mute;	// ... and the blocks of this transmission still to mute (audio task)
 static uint8_t tx_hold, tx_held;	// imbeVoiceTxHold; the transmission that has passed it (provider's task)
 static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// imbeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
@@ -233,6 +235,17 @@ static void rx_block(int16_t *spk)
 	}
 }
 
+// The microphone's samples without their offset: a one-pole high-pass at 40 Hz, under any voice. in may be out
+static void offset_remove(const int16_t *in, int16_t *out)
+{
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+		int32_t x = in[i], y = x - (cb_dc >> 8);
+
+		cb_dc += (x * 256 - cb_dc) >> 5;
+		out[i] = (int16_t)(y > 32767 ? 32767 : y < -32768 ? -32768 : y);
+	}
+}
+
 // The mic gain with the codec's own on top, within the limiter's range
 static uint16_t tx_gain(void)
 {
@@ -315,6 +328,7 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			stats.tx_mic_peak = 0;
 			stats.tx_mic_muted = 0;
 			cb_mute = tx_mute;
+			cb_dc = 0;
 			miclimit_reset(&cb_limit, tx_gain());
 			stats.tx_mic_low_q8 = cb_limit.low_q8;
 			codec->enc_init();
@@ -330,8 +344,12 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
 			stats.tx_mic_muted++;
 		}
+		if (tx_level && mic != NULL) {
+			offset_remove(mic, spk);
+			mic = spk;
+		}
 		if (cb_mute != 0) {
-			cb_mute--;
+			cb_mute--;	// the offset is known by the end of it
 			mic = NULL;
 		}
 		tx_block(g, mic, spk);
@@ -386,6 +404,7 @@ void imbeVoiceBeginCodec(const voice_codec_t *c, imbe_voice_queues_t *m, uint8_t
 	tx_hold = tx_held = 0;
 	tx_boost_q8 = MICLIMIT_UNITY;
 	tx_mute = cb_mute = 0;
+	tx_level = false;
 	tx_skip = cb_skip = 0;
 	cb_seq = 0;
 	cb_live = cb_primed = cb_playing = cb_speaker = cb_mixing = false;
@@ -439,6 +458,7 @@ void imbeVoiceTxMic(uint16_t boost_q8, uint8_t mute_blocks)
 {
 	tx_boost_q8 = boost_q8;
 	tx_mute = mute_blocks;
+	tx_level = true;
 }
 
 void imbeVoicePoll(void)

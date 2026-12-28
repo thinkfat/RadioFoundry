@@ -120,8 +120,9 @@ void imbeVoiceStart(void);
 // where an encoder just in time would have silence sent between its first frames
 void imbeVoiceTxHold(uint8_t frames);
 // After imbeVoiceBegin, for this codec's transmissions: gain on top of the mic gain (Q8, under the same limiter; 256,
-// the default: none), and how many of the first blocks are sent as silence (0 the default), where the microphone's
-// start clicks
+// the default: none), and how many of the first blocks are sent as silence (0 the default) while the microphone
+// settles. The microphone's constant offset is removed too: it would click where the sound sets in and take the room
+// the gain needs
 void imbeVoiceTxMic(uint16_t boost_q8, uint8_t mute_blocks);
 // Radio task, every tick while it runs: starts the audio stream once a call is heard, or at once where the stream is
 // slow to start (hal_audio_t.slow_start: the start is retried until the provider takes it)

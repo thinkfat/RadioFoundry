@@ -33,6 +33,18 @@ static void mic_block(int16_t pcm[CODEC2_3200_SAMPLES], unsigned k)
 	}
 }
 
+// The voice path's removal of the microphone's offset
+static int32_t dc;
+static void level(int16_t pcm[CODEC2_3200_SAMPLES])
+{
+	for (unsigned i = 0; i < CODEC2_3200_SAMPLES; i++) {
+		int32_t x = pcm[i], y = x - (dc >> 8);
+
+		dc += (x * 256 - dc) >> 5;
+		pcm[i] = (int16_t)y;
+	}
+}
+
 static int peak(const int16_t *pcm)
 {
 	int p = 0;
@@ -95,7 +107,7 @@ static void test_hold(void)
 // The codec's own gain on top of the mic gain, the start muted, and what was encoded before the operator let go
 static void test_mic_and_last(void)
 {
-	int16_t mic[CODEC2_3200_SAMPLES], spk[CODEC2_3200_SAMPLES], loud[CODEC2_3200_SAMPLES];
+	int16_t mic[CODEC2_3200_SAMPLES], spk[CODEC2_3200_SAMPLES], loud[CODEC2_3200_SAMPLES], level_buf[CODEC2_3200_SAMPLES];
 	uint8_t f[CODEC2_3200_BYTES], want[8][CODEC2_3200_BYTES];
 	miclimit_t lim;
 	imbe_voice_stats_t s;
@@ -109,12 +121,17 @@ static void test_mic_and_last(void)
 
 		codec2_3200_encoder_reset(&enc);
 		miclimit_reset(&lim, gain);
+		dc = 0;
 		imbeVoiceTx(true);
 		for (unsigned k = 0; k < 3; k++) {
 			mic_block(mic, 0);
+			for (unsigned i = 0; i < CODEC2_3200_SAMPLES; i++)
+				mic[i] = (int16_t)(mic[i] + 4200);
+			memcpy(level_buf, mic, sizeof level_buf);
+			level(level_buf);
 			memset(loud, 0, sizeof loud);
 			if (k >= 2)
-				miclimit_block(&lim, gain, mic, loud, CODEC2_3200_SAMPLES);
+				miclimit_block(&lim, gain, level_buf, loud, CODEC2_3200_SAMPLES);
 			codec2_3200_encode(&enc, loud, want[k]);
 			imbeVoiceAudioBlock(mic, spk, NULL);
 			CHECK(!imbeVoiceTxNext(f), "handed out under the hold");
@@ -129,7 +146,20 @@ static void test_mic_and_last(void)
 	}
 	imbeVoiceGetStats(&s);
 	CHECK(s.tx_mic_peak > 15000 && s.tx_mic_peak <= MICLIMIT_CEILING, "peak %u of 4000 x 4", (unsigned)s.tx_mic_peak);
-	// The gain and the mute are this codec's only: the next begin has neither
+	// A quiet microphone on a large offset: nothing of it is heard, at the start or later
+	imbeVoiceTxHold(0);
+	imbeVoiceResetStats();
+	imbeVoiceTx(true);
+	for (unsigned k = 0; k < 10; k++) {
+		for (unsigned i = 0; i < CODEC2_3200_SAMPLES; i++)
+			mic[i] = (int16_t)(4200 + (int)(i % 7) - 3);
+		imbeVoiceAudioBlock(mic, spk, NULL);
+	}
+	imbeVoiceTx(false);
+	imbeVoiceGetStats(&s);
+	CHECK(s.tx_mic_peak > 0 && s.tx_mic_peak < 40, "peak %u of an offset", (unsigned)s.tx_mic_peak);
+	mic_block(mic, 0);
+	// The gain, the mute and the offset's removal are this codec's only: the next begin has none
 	codec2_voice_begin(&mem, 2, IMBE_VOICE_TX_QUEUE);
 	imbeVoiceResetStats();
 	imbeVoiceTx(true);

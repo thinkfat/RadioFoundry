@@ -16,7 +16,7 @@ _Static_assert(RADIO_M17_ADDR_LEN + 1 == M17_ADDR_TEXT && RADIO_M17_CAN_ANY == M
 
 #define PRIME	2u	// a stream frame's voice is queued before a call plays
 #define TX_HOLD	4u	// ... and this much before an over's speech starts: only 80 ms of air go ahead of its voice
-#define TX_MUTE	4u	// 80 ms: the microphone's start clicks, louder than speech (measured)
+#define TX_MUTE	4u	// 80 ms: the microphone settles (its start clicked, louder than speech: measured)
 
 static radio_m17_settings_t set;
 static radio_m17_mem_t *mem;		// while running

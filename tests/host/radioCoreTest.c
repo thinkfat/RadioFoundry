@@ -12691,6 +12691,7 @@ static void test_m17_tx(void)
 	static codec2_3200_encoder_t enc;
 	char text[M17_ADDR_TEXT];
 	unsigned same = 0, head = 0, encoded;
+	int32_t dc = 0;
 	imbe_voice_stats_t iv;
 	miclimit_t lim;
 	int keyed0;
@@ -12780,6 +12781,12 @@ static void test_m17_tx(void)
 		uint8_t f[M17_VOICE_BYTES];
 
 		m17_mic(pcm, k - head);
+		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+			int32_t x = pcm[i];
+
+			pcm[i] = (int16_t)(x - (dc >> 8));	// the microphone's offset removed (imbeVoiceTxMic)
+			dc += (x * 256 - dc) >> 5;
+		}
 		if (k - head < 4)
 			memset(pcm, 0, sizeof pcm);
 		else
