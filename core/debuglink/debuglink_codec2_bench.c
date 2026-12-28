@@ -16,6 +16,8 @@
 
 #define FRAMES (sizeof(fixture) / sizeof(fixture[0]))
 #define STACK_WORDS 1280
+// Keep background work from delaying the producer while the audio and radio tasks can still preempt it.
+#define BENCH_TASK_PRIORITY (tskIDLE_PRIORITY + 2)
 #define FRAME_US (AUDIO_BLOCK_MS * 1000u)
 #define LIVE_QUEUE_BLOCKS 2u
 #define LIVE_QUEUE_TIMEOUT_MS 100u
@@ -245,7 +247,7 @@ static uint8_t start(uint8_t mode, uint8_t repeats)
 			 !board.audio->start || !board.audio->stop || !board.audio->speaker_pcm))
 		return DL_ST_UNAVAILABLE;
 	if (!task)
-		RTOS_TASK(codec2_bench_task, "codec2", STACK_WORDS, NULL, tskIDLE_PRIORITY + 1, &task);
+		RTOS_TASK(codec2_bench_task, "codec2", STACK_WORDS, NULL, BENCH_TASK_PRIORITY, &task);
 	if (!playback)
 		played = gaps = max_callback_us = 0;
 	live_repeats = repeats;
