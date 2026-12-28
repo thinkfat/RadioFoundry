@@ -5,6 +5,10 @@
 #include <math.h>
 #include <string.h>
 
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+#include "hal_time.h"
+#endif
+
 enum {
 	SAMPLE_RATE = 8000,
 	PITCH_MIN_LAG = 20,
@@ -196,16 +200,30 @@ void codec2_3200_encode(codec2_3200_encoder_t *encoder, const int16_t pcm[CODEC2
 		      uint8_t frame[CODEC2_3200_BYTES])
 {
 	codec2_3200_params_t params = { 0 };
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	uint32_t start = hal_micros();
+#endif
 	push_subframe(encoder, pcm);
 	estimate_pitch(encoder->history, &params.voiced[0]);
 	push_subframe(encoder, pcm + CODEC2_3200_SUBFRAME);
 	params.pitch_hz = estimate_pitch(encoder->history, &params.voiced[1]);
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	uint32_t lpc_start = hal_micros();
+	encoder->pitch_us += lpc_start - start;
+#endif
 
 	float lpc[LPC_ORDER + 1];
 	params.energy = analyze_lpc(encoder->history + (CODEC2_3200_HISTORY - LPC_WINDOW) / 2, lpc);
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	uint32_t pack_start = hal_micros();
+	encoder->lpc_us += pack_start - lpc_start;
+#endif
 	if (params.energy <= 0.0f || !find_lsps(lpc, params.lsp_hz)) {
 		for (unsigned i = 0; i < LPC_ORDER; i++)
 			params.lsp_hz[i] = (uint16_t)((4000u * (i + 1u)) / (LPC_ORDER + 1u));
 	}
 	codec2_3200_pack(&params, frame);
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	encoder->pack_us += hal_micros() - pack_start;
+#endif
 }

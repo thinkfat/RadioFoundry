@@ -17,6 +17,13 @@
 #include "ui/fmt.h"
 
 #define FRAMES (sizeof(fixture) / sizeof(fixture[0]))
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+#include "codec2_bench_pcm.h"
+#define PCM_FRAMES (sizeof(pcm_fixture) / sizeof(pcm_fixture[0]))
+#define PREPARED_CAPACITY (FRAMES > PCM_FRAMES ? FRAMES : PCM_FRAMES)
+#else
+#define PREPARED_CAPACITY FRAMES
+#endif
 #define STACK_WORDS 1280
 // Keep background work from delaying the producer while the audio and radio tasks can still preempt it.
 #define BENCH_TASK_PRIORITY (tskIDLE_PRIORITY + 2)
@@ -31,10 +38,15 @@ enum { BENCH_IDLE, BENCH_TIMING, BENCH_PLAYING, BENCH_DONE, BENCH_FAILED };
 static TaskHandle_t task;
 static volatile uint8_t state;
 static codec2_3200_decoder_t decoder;
-static int16_t pcm[FRAMES][CODEC2_3200_SAMPLES];
+static int16_t pcm[PREPARED_CAPACITY][CODEC2_3200_SAMPLES];
 static uint32_t frames, min_us, max_us, total_us, late_frames, stack_free;
 static volatile uint32_t played, gaps, max_callback_us, last_callback_us;
-static bool ready;
+static uint32_t prepared_frames;
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+static bool loopback;
+static codec2_3200_encoder_t encoder;
+static uint32_t enc_min_us, enc_max_us, enc_total_us, enc_late, max_pipeline_us;
+#endif
 static QueueHandle_t live_queue;
 static uint8_t live_repeats;
 static uint32_t stream_frames;
@@ -246,8 +258,35 @@ static void decode(void)
 		decode_frame(fixture[i], pcm[i]);
 		vTaskDelay(1);
 	}
-	ready = true;
+	prepared_frames = FRAMES;
 }
+
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+static void encode_loopback(void)
+{
+	reset_decoder();
+	codec2_3200_encoder_reset(&encoder);
+	enc_min_us = UINT32_MAX;
+	for (unsigned i = 0; i < PCM_FRAMES; i++) {
+		uint8_t frame[CODEC2_3200_BYTES];
+		uint32_t start = hal_micros();
+		codec2_3200_encode(&encoder, pcm_fixture[i], frame);
+		uint32_t elapsed = hal_micros() - start;
+		if (elapsed < enc_min_us)
+			enc_min_us = elapsed;
+		if (elapsed > enc_max_us)
+			enc_max_us = elapsed;
+		enc_total_us += elapsed;
+		enc_late += elapsed >= FRAME_US;
+		decode_frame(frame, pcm[i]);
+		uint32_t pipeline = hal_micros() - start;
+		if (pipeline > max_pipeline_us)
+			max_pipeline_us = pipeline;
+		vTaskDelay(1);
+	}
+	prepared_frames = PCM_FRAMES;
+}
+#endif
 
 static void play_block(const int16_t *mic, int16_t *speaker, void *ctx)
 {
@@ -298,11 +337,11 @@ static bool play(void)
 	const hal_audio_t *audio = board.audio;
 	played = gaps = max_callback_us = 0;
 	have_callback = false;
-	stream_frames = live_repeats ? (uint32_t)FRAMES * live_repeats : FRAMES;
+	stream_frames = live_repeats ? (uint32_t)FRAMES * live_repeats : prepared_frames;
 	unsigned primed = 0;
 
 	if (live_repeats) {
-		ready = false;
+		prepared_frames = 0;
 		reset_decoder();
 		if (!live_queue)
 			live_queue = RTOS_QUEUE(LIVE_QUEUE_BLOCKS, sizeof pcm[0]);
@@ -345,6 +384,11 @@ static void codec2_bench_task(void *arg)
 	for (;;) {
 		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 		bool ok = true;
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+		if (state == BENCH_TIMING && loopback)
+			encode_loopback();
+		else
+#endif
 		if (state == BENCH_TIMING)
 			decode();
 		else
@@ -364,14 +408,22 @@ static uint8_t start(uint8_t mode, uint8_t repeats)
 		return DL_ST_REFUSED;
 	if (state == BENCH_TIMING || state == BENCH_PLAYING)
 		return DL_ST_BUSY;
-	bool playback = mode != DL_PROBE_CODEC2_TIMING;
-	if (playback && ((mode == DL_PROBE_CODEC2_PLAYBACK && !ready) || !board.audio ||
+	bool playback = mode == DL_PROBE_CODEC2_PLAYBACK || mode == DL_PROBE_CODEC2_LIVE;
+	if (playback && ((mode == DL_PROBE_CODEC2_PLAYBACK && !prepared_frames) || !board.audio ||
 			 !board.audio->start || !board.audio->stop || !board.audio->speaker_pcm))
 		return DL_ST_UNAVAILABLE;
 	if (!task)
 		RTOS_TASK(codec2_bench_task, "codec2", STACK_WORDS, NULL, BENCH_TASK_PRIORITY, &task);
-	if (!playback)
+	if (!playback) {
+		prepared_frames = 0;
 		played = gaps = max_callback_us = 0;
+	}
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	if (mode != DL_PROBE_CODEC2_PLAYBACK) {
+		loopback = mode == DL_PROBE_CODEC2_LOOPBACK;
+		enc_min_us = enc_max_us = enc_total_us = enc_late = max_pipeline_us = 0;
+	}
+#endif
 	live_repeats = repeats;
 	pcm_underruns = queue_timeouts = 0;
 	state = playback ? BENCH_PLAYING : BENCH_TIMING;
@@ -385,7 +437,13 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 		out[0] = DL_ST_BAD_ARG;
 		if (len == 2 && req[1] <= DL_PROBE_CODEC2_PLAYBACK)
 			out[0] = start(req[1], 0);
-		else if (len == 3 && req[1] == DL_PROBE_CODEC2_LIVE &&
+		else if (len == 2 && req[1] == DL_PROBE_CODEC2_LOOPBACK) {
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+			out[0] = start(req[1], 0);
+#else
+			out[0] = DL_ST_UNAVAILABLE;
+#endif
+		} else if (len == 3 && req[1] == DL_PROBE_CODEC2_LIVE &&
 			 req[2] >= 1u && req[2] <= DL_PROBE_CODEC2_MAX_REPEATS)
 			out[0] = start(req[1], req[2]);
 		return 1;
@@ -401,7 +459,11 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 		return 1;
 #endif
 	}
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	uint32_t results[29] = { 0 };
+#else
 	uint32_t results[21] = { 0 };
+#endif
 	const size_t reply_size = 2 + sizeof results;
 	if (len != 1 || cap < reply_size) {
 		out[0] = DL_ST_BAD_ARG;
@@ -432,6 +494,18 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 		results[18] = worst_off_cpu_us;
 		results[19] = max_on_cpu_us;
 		results[20] = late_on_cpu_frames;
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+		if (loopback) {
+			results[21] = enc_min_us;
+			results[22] = enc_max_us;
+			results[23] = enc_total_us;
+			results[24] = enc_late;
+			results[25] = max_pipeline_us;
+			results[26] = encoder.pitch_us;
+			results[27] = encoder.lpc_us;
+			results[28] = encoder.pack_us;
+		}
+#endif
 	}
 	for (unsigned i = 0; i < sizeof results / sizeof results[0]; i++) {
 		for (unsigned j = 0; j < 4; j++) {

@@ -42,6 +42,9 @@ typedef struct {
 
 typedef struct {
 	int16_t history[CODEC2_3200_HISTORY];
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	uint32_t pitch_us, lpc_us, pack_us;
+#endif
 } codec2_3200_encoder_t;
 
 // Pack pitch, linear prediction residual energy and LSPs. energy_index is set by unpack only.

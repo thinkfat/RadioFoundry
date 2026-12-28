@@ -697,7 +697,7 @@ semantics in the table are the HR_C6000's.
 | 13 PIN_SCAN | ms u16 (at most 2000) | n u8, n x changed-pin mask u16 (GPIOA, GPIOB, ...). Samples every GPIO input register back to back for ms; output pins read their own level, so two scans (a clock off, then on) are diffed. Blocks the debug link for the time |
 | 14 PIN_PWM | top u16 (at least 15), tone Hz u16 (0 = off), amplitude per mille u16 | carrier Hz u32 (0: not running). PWM audio on the spare output: a carrier of top + 1 counts of 72 MHz (the beep PWM timer channel), its duty a sine around 50 % rewritten each carrier period by DMA (DMA2 stream 2) from a table of whole tone periods |
 
-| 15 CODEC2_START | mode u8 (0 decode and time, 1 play the decoded PCM, 2 decode during playback). Mode 2 takes one more u8 for the repeat count, 1–30 | none. Requires an idle radio and the RAM-only TX limit set to block |
+| 15 CODEC2_START | mode u8 (0 decode and time, 1 play the decoded PCM, 2 decode during playback, 3 prepare an encode/decode loopback from PCM). Mode 2 takes one more u8 for the repeat count, 1–30 | none. Requires an idle radio and the RAM-only TX limit set to block |
 | 16 CODEC2_RESULT | none | state u8 (0 idle, 1 decoding, 2 playing, 3 done, 4 failed), followed by the u32 counters below |
 | 17 CODEC2_TASKS | none | count u8 (up to 32), then count records with a 12-byte NUL-padded task name or phase label and two u32 times in µs. The times cover the slowest frame and all frames at or above 20 ms, respectively. Returns busy before completion and unavailable on platforms without task-switch tracing |
 
@@ -714,7 +714,11 @@ The result counters are valid when the benchmark finishes. They are returned in 
    and frames still at or above 20 ms after subtracting that time. The three fields are 0xFFFFFFFF on platforms
    without task-switch tracing. Interrupt time while the decoder is the selected task is included in decode time.
 
-Older builds return only the first two, three, or four groups.
+7. On PCM fixture builds, minimum, maximum and total encode time (µs), encodes at or above 20 ms, maximum combined
+   encode/decode time (µs), and total time in pitch and voicing, LPC analysis, and LSP search and packing (µs).
+   These counters are zero until mode 3 has run and are cleared by modes 0 and 2.
+
+Older builds return only the first two, three, four, or six groups.
 
 The task breakdown measures time while each named task was selected. Interrupt service during that interval
 counts toward that task. The total can be smaller than the corresponding time switched out because the records
@@ -727,7 +731,9 @@ The Codec 2 operations are available on an audio-probe build with `CODEC2_BENCH_
 eight-byte Codec 2 3200 frames. The benchmark times decoding on its own task with the speaker off. A second command
 plays that PCM at 8 kHz, keeping codec time and speaker callback timing separate. Live playback repeats the fixture
 with continuous decoder state. It primes a two-block PCM queue and lets the speaker callback pace the producer.
-After live playback, run mode 0 again to prepare PCM for mode 1. See [Codec 2 3200](codec2-3200.md).
+Mode 3 needs `CODEC2_BENCH_PCM` pointing to 1–104 blocks of 160 signed 16-bit little-endian samples. It encodes
+and decodes the PCM with the speaker off, then mode 1 plays the prepared result. After live playback, run mode 0
+or 3 again to prepare PCM for mode 1. See [Codec 2 3200](codec2-3200.md).
 
 WATCH polls the flag register about once a millisecond, counts each flag in the mask that it finds set and clears it
 by writing it to the clear register, and counts the changes of the two-byte RAM word at the address. It blocks the

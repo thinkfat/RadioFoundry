@@ -171,6 +171,12 @@ endif
 CORE_DIRS += core/codec2
 MCU_DEFS += -DRFOUNDRY_CODEC2_BENCH=1
 endif
+ifneq ($(CODEC2_BENCH_PCM),)
+ifeq ($(CODEC2_BENCH_FRAMES),)
+$(error CODEC2_BENCH_PCM needs CODEC2_BENCH_FRAMES)
+endif
+MCU_DEFS += -DRFOUNDRY_CODEC2_BENCH_PCM=1
+endif
 ifeq ($(CONFIG_STUB_ENTRY),y)
 CORE_DIRS += core/stubentry
 endif
@@ -637,6 +643,12 @@ $(BUILD)/gen/codec2_bench_frames.h: $(CODEC2_BENCH_FRAMES) tools/codec2_bench_fi
 	@mkdir -p $(dir $@)
 	@python3 tools/codec2_bench_fixture.py "$<" "$@"
 $(BUILD)/core/debuglink/debuglink_codec2_bench.o $(BUILD)/core/debuglink/debuglink_codec2_bench.tr: $(BUILD)/gen/codec2_bench_frames.h
+endif
+ifneq ($(CODEC2_BENCH_PCM),)
+$(BUILD)/gen/codec2_bench_pcm.h: $(CODEC2_BENCH_PCM) tools/codec2_bench_fixture.py
+	@mkdir -p $(dir $@)
+	@python3 tools/codec2_bench_fixture.py --pcm "$<" "$@"
+$(BUILD)/core/debuglink/debuglink_codec2_bench.o $(BUILD)/core/debuglink/debuglink_codec2_bench.tr: $(BUILD)/gen/codec2_bench_pcm.h
 endif
 # A third-party source missing here comes from RFOUNDRY_THIRD_PARTY through vpath (platform/third_party.mk)
 $(BUILD)/third_party/%.o: third_party/%.c
