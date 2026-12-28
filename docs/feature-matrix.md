@@ -184,6 +184,7 @@ is `tools/bringup.py list --radio <id>`.
 | `fota` | not written | not written | not written | not written | not written | not written | not written | not written | off | not written | not written |
 | `fota_unsigned` | not written | not written | not written | not written | not written | not written | not written | not written | off | not written | not written |
 | `audio_probe` | off | off | off | off | off | off | off | off | off | off | off |
+| `codec2_bench` | off | off | off | off | off | off | off | off | off | off | off |
 <!-- end generated -->
 
 What the records don't hold yet: limits and known problems from the bring-up pages.
