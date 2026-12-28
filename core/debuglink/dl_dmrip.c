@@ -294,6 +294,7 @@ static bool radio_op_allowed(const uint8_t *p, uint8_t len)
 	case DL_OP_VFO_COPY:
 	case DL_OP_P25:			// RAM settings, kept and put back
 	case DL_OP_NXDN:
+	case DL_OP_M17:
 		return true;
 	case DL_OP_YSF:			// RAM settings too; the soft modem's bench options are not kept, so not those
 		return len < 4 || p[3] == 0xFFu;

@@ -556,7 +556,7 @@ radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE
 
 # M17 (CONFIG_M17) as the only air mode: calls both ways with a second M17 engine, Codec 2 on both sides
 TESTS   += radioCoreTestM17
-M17CORE := $(CORE)/radio/radio_m17.c $(wildcard $(CORE)/m17/*.c) $(CORE)/codec2/codec2_voice.c $(CODEC2)
+M17CORE := $(CORE)/radio/radio_m17.c $(CORE)/debuglink/debuglink_view_m17.c $(wildcard $(CORE)/m17/*.c) $(CORE)/codec2/codec2_voice.c $(CODEC2)
 RCM17   := $(RCORE) $(M17CORE) $(CORE)/radio/radio_air_mem.c $(CORE)/radio/radio_air_voice.c $(CORE)/radio/voice_play.c \
            $(CORE)/air/air_voice.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/imbe/imbeVoice.c \
            $(CORE)/radio/radio_imbe.c $(CORE)/mbe/mbe_dsp.c $(CORE)/mbe/mbe_tab.c $(CORE)/hostlink/build_info.c

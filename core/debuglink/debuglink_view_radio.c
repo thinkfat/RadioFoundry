@@ -3,6 +3,7 @@
 // The radio features for the debug link (docs/spec/debuglink.md 3.7, 3.8): the "features" view section (scan, FM
 // extras, battery, beeps, settings) and the RADIO operations that drive them (scan, beep, tone burst, one setting,
 // roaming)
+#include <string.h>
 #include "config.h"
 #if CONFIG_AIR_RX_ADAPT
 #include "air/air_softmodem.h"
@@ -441,12 +442,13 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 	case DL_OP_DMR_FIELDS:
 		// mode (0xFF = keep, else radio_mode_t), color code (0xFF = keep), timeslot (0 = keep): on a channel they are
 		// temporary changes, in the VFO the VFO's own settings. The radio core refuses what it can't do
-		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_YSF) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
+		if (len < 3 || (a[0] != 0xFF && a[0] > RADIO_MODE_M17) || (a[1] != 0xFF && a[1] > 15) || a[2] > 2) {
 			return DL_ST_BAD_ARG;
 		}
 #if CONFIG_DMR || CONFIG_P25
 		if ((a[0] == RADIO_MODE_DMR && !CONFIG_DMR) || (a[0] == RADIO_MODE_P25 && !CONFIG_P25) ||
 		    (a[0] == RADIO_MODE_NXDN && !CONFIG_NXDN) || (a[0] == RADIO_MODE_YSF && !CONFIG_YSF) ||
+		    (a[0] == RADIO_MODE_M17 && !CONFIG_M17) ||
 		    ((a[1] != 0xFF || a[2] != 0) && !CONFIG_DMR)) {
 			return DL_ST_UNAVAILABLE;
 		}
@@ -545,6 +547,25 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
 			air_softmodem_adapt_off = a[2];	// (without the options there is nothing to turn off)
 #endif
 		radio_req_ysf_settings(&y);
+		return DL_ST_OK;
+#else
+		return DL_ST_UNAVAILABLE;
+#endif
+	}
+	case DL_OP_M17: {
+		// The M17 settings (radio_m17_settings_t, RAM only; docs/spec/debuglink.md 3.8): u8 rx_can (0..15, 0xFF
+		// any), u8 tx_can (0..15), then our callsign and whom PTT calls, 9 characters each, padded with zeros. PTT
+		// is refused while an address isn't valid (m17.no_call, m17.no_dst)
+		if (len < 2 + 2 * 9 || (a[0] > 15 && a[0] != 0xFFu) || a[1] > 15) {
+			return DL_ST_BAD_ARG;
+		}
+#if CONFIG_M17
+		_Static_assert(RADIO_M17_ADDR_LEN == 9 && RADIO_M17_CAN_MAX == 15 && RADIO_M17_CAN_ANY == 0xFF,
+			       "DL_OP_M17's layout");
+		radio_m17_settings_t m = { .rx_can = a[0], .tx_can = a[1] };	// the texts' ends stay 0
+		memcpy(m.callsign, a + 2, RADIO_M17_ADDR_LEN);
+		memcpy(m.dst, a + 2 + RADIO_M17_ADDR_LEN, RADIO_M17_ADDR_LEN);
+		radio_req_m17_settings(&m);
 		return DL_ST_OK;
 #else
 		return DL_ST_UNAVAILABLE;

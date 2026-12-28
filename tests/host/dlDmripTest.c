@@ -205,7 +205,7 @@ static void test_air_policy(void)
 					      DL_OP_VOICE_TEST,
 					      DL_OP_TONE_BURST, DL_OP_ROAM, DL_OP_DMR_FIELDS, DL_OP_VFO_COPY, DL_OP_DTMF, DL_OP_TX_DRIVE,
 					      DL_OP_PA_KEYUP, DL_OP_VFO_SFR, DL_OP_PA_SWEEP, DL_OP_PA_KEYRUN, DL_OP_P25,
-					      DL_OP_NXDN, DL_OP_YSF };
+					      DL_OP_NXDN, DL_OP_YSF, DL_OP_M17 };
 	for (unsigned i = 0; i < sizeof detour_ops; i++) {
 		uint8_t p[2] = { detour_ops[i], 0 };
 		CHECK(!dl_dmrip_air_allowed(DL_CMD_RADIO, p, 2), "RADIO op %u not directly", detour_ops[i]);
@@ -263,7 +263,7 @@ static void test_items(void)
 {
 	// What the return undoes (7.4)
 	static const uint8_t ok_ops[] = { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 15, 16, 17, 18, DL_OP_DMR_FIELDS,
-					  DL_OP_VFO_COPY, DL_OP_P25, DL_OP_NXDN, DL_OP_BEEP };
+					  DL_OP_VFO_COPY, DL_OP_P25, DL_OP_NXDN, DL_OP_M17, DL_OP_BEEP };
 	for (unsigned i = 0; i < sizeof(ok_ops); i++) {
 		uint8_t p[4] = { ok_ops[i], 0, 0, 0 };
 		CHECK(dl_detour_item_allowed(DL_CMD_RADIO, p, sizeof(p)), "RADIO op %u", ok_ops[i]);

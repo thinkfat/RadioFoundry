@@ -2869,7 +2869,7 @@ static void test_vfo_dmr(void)
 #if !CONFIG_YSF
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_YSF, 0xFF, 0 }, 3) == DL_ST_UNAVAILABLE);
 #endif
-	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_YSF + 1, 0xFF, 0 }, 3) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_M17 + 1, 0xFF, 0 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 16, 0 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 0xFF, 3 }, 3) == DL_ST_BAD_ARG);
 	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ 0xFF, 0xFF }, 2) == DL_ST_BAD_ARG);
@@ -12714,6 +12714,30 @@ static void test_m17_tx(void)
 	run(100);
 	CHECK(sm.view.state == RS_TX_DENIED && hw.tx_calls == keyed0);
 	req(RREQ_PTT, 0);
+
+	// The debug link's settings and view
+	static const uint8_t op[20] = { 0xFF, 3, 'N', '0', 'C', 'A', 'L', 'L', 0, 0, 0, 'N', '1', 'A', 'B', 'C', 'D', 'E', 'F', 'G' };
+	uint8_t bad[20];
+	static char text_buf[2048];
+	dl_text_t t = { .buf = text_buf, .cap = sizeof text_buf };
+	radio_m17_settings_t set;
+
+	CHECK(debuglink_is_feature_op(DL_OP_M17) && debuglink_radio_feature_op(DL_OP_M17, op, 20) == DL_ST_OK);
+	run(50);
+	radio_m17_settings(&set);
+	CHECK(set.rx_can == RADIO_M17_CAN_ANY && set.tx_can == 3 && !strcmp(set.callsign, "N0CALL") && !strcmp(set.dst, "N1ABCDEFG"));
+	CHECK(!(v->flags & (RADIO_M17_NO_CALL | RADIO_M17_NO_DST)));
+	debuglink_view_m17(&sm.view, &t);
+	CHECK(strstr(text_buf, "m17.built=1\n") && strstr(text_buf, "m17.callsign=N0CALL\n") &&
+	      strstr(text_buf, "m17.tx_dst=N1ABCDEFG\n") && strstr(text_buf, "m17.v_mic_peak="));
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, op, 19) == DL_ST_BAD_ARG);
+	memcpy(bad, op, 20);
+	bad[0] = 16;
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, bad, 20) == DL_ST_BAD_ARG);
+	bad[0] = 0;
+	bad[1] = 16;
+	CHECK(debuglink_radio_feature_op(DL_OP_M17, bad, 20) == DL_ST_BAD_ARG);
+	CHECK(debuglink_radio_feature_op(DL_OP_DMR_FIELDS, (const uint8_t[]){ RADIO_MODE_M17, 0xFF, 0 }, 3) == DL_ST_OK);
 
 	// Two seconds: what the far radio hears is what the encoder makes of the microphone, from the first block on
 	m17_set("N0CALL", "N1ABC", 7);

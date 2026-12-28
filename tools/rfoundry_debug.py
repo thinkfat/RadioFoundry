@@ -15,7 +15,7 @@
     rfoundry_debug.py wake                           backlight on without a key event
     rfoundry_debug.py ptt --seconds S                key PTT for S seconds (at most 10; the firmware also times out)
     rfoundry_debug.py radio OP [ARG...]              channel +1, pos 3, zone 0, vfo on, freq MHZ [TX_MHZ], power lowest|LEVEL|+1, copy-vfo, ...
-    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf the channel's mode for now (the VFO's own in the VFO)
+    rfoundry_debug.py radio mode fm|dmr|p25|nxdn|ysf|m17 the channel's mode for now (the VFO's own in the VFO)
     rfoundry_debug.py radio p25 [nac=N] [tg=N|unit=N] [rx_tgid=N] [talkaround=auto|on|off] [unit_id=N]
                                                 the P25 settings (CONFIG_P25; RAM only, view section p25)
     rfoundry_debug.py radio nxdn [rate=9600|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N|unit=N]
@@ -23,6 +23,8 @@
                                                 the NXDN settings (CONFIG_NXDN; RAM only, view section nxdn)
     rfoundry_debug.py radio ysf [dgid=N] [tx_dgid=N] [rx_dgid=N] [vw=on|off] [eq=on|off] [tone=on|off]
                                 [dcs=on|off]    the YSF DG-IDs and voice sent, VW or DN (CONFIG_YSF; RAM only, view section ysf)
+    rfoundry_debug.py radio m17 [call=CALLSIGN] [dst=CALLSIGN|@ALL] [can=N] [rx_can=N|any] [tx_can=N]
+                                                whom M17 calls and as whom (CONFIG_M17; RAM only, view section m17)
     rfoundry_debug.py volume [N|knob]                print the speaker volume; N (0 mutes, 0..16) sets it, knob gives the knob back
     rfoundry_debug.py log [--follow]                 the firmware's dlog() ring
     rfoundry_debug.py chip                           chip ID, flash size, UID, option bytes (RDP, write protection)
@@ -264,7 +266,7 @@ VIEW_SECTIONS = ["core", "channel", "dmr", "dmr_call", "dmr_stats", "hotspot", "
                  "t3_svc", "t3_roam", "voice_cap", "t3_msg", "t3_ra", "p25", "p25_trunk", "nxdn", "power", "dmrip",
                  "sensors", "ysf", "ysf_rx",
                  "ysf_rooms", "bt", "fota", "aprs_rx", "dmr_modem", "p25_p2", "radio_set",
-                 "net_tcp", "board_more"]
+                 "net_tcp", "board_more", "m17"]
 
 OP_CHANNEL_STEP, OP_ZONE_POS, OP_ZONE, OP_VFO, OP_VFO_SET, OP_VFO_STEP, OP_POWER, OP_SQUELCH, OP_BANDWIDTH, \
     OP_TONE, OP_MONITOR, OP_CLEAR_TEMP, OP_REPLY_CANCEL, OP_HOTSPOT_EXIT, OP_DMR_TARGET, OP_DMR_CONTACT, \
@@ -291,8 +293,9 @@ OP_P25 = 42
 OP_NXDN = 43
 OP_DMR_FOCUS = 44
 OP_YSF = 45
+OP_M17 = 46
 P25_TALKAROUND = {"auto": 0, "on": 1, "off": 2}
-CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4}
+CHANNEL_MODES = {"fm": 0, "dmr": 1, "p25": 2, "nxdn": 3, "ysf": 4, "m17": 5}
 # The VFO's SFR role names (sfrRole_t, docs/spec/sfr.md 4): off, user, user of an ERDM repeater, repeater, ERDM style
 SFR_ROLES = {"off": 0, "user": 1, "user-erdm": 2, "rpt": 3, "rpt-erdm": 4}
 OP_PA_SWEEP = 39
@@ -1668,7 +1671,7 @@ class DebugLink:
         self.radio(OP_VOLUME, bytes([VOLUME_KNOB if step == "knob" else int(step)]))
 
     def dmr_fields(self, mode=None, cc=None, ts=None):
-        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
+        """Mode ("fm" / "dmr" / "p25" / "nxdn" / "ysf" / "m17"), color code 0..15 and timeslot 1 / 2, each None to keep it. On a channel these
         are temporary changes, in the VFO the VFO's own settings (RADIO op 31). A mode the build lacks raises
         DebugLinkError "unavailable"."""
         m = 0xFF if mode is None else CHANNEL_MODES[mode]
@@ -1733,6 +1736,26 @@ class DebugLink:
         if vw is not None:
             args += struct.pack("<B", 1 if vw else 0)
         self.radio(OP_YSF, args)
+
+    def m17_settings(self, callsign="", dst="", rx_can=0, tx_can=0):
+        """The M17 settings (RADIO op 46; debuglink.md 3.8; RAM only, the m17 view section shows them): our callsign
+        ("" none: PTT is refused), whom PTT calls ("" or "@ALL": everyone), the channel access numbers 0..15 heard (None: any) and sent."""
+        rx = 0xFF if rx_can is None else int(rx_can)
+        call, to = callsign.upper().encode("ascii"), dst.upper().encode("ascii")
+        if not (0 <= rx <= 15 or rx == 0xFF) or not 0 <= tx_can <= 15 or len(call) > 9 or len(to) > 9:
+            raise ValueError("m17_settings: access numbers 0..15, addresses up to 9 characters")
+        self.radio(OP_M17, struct.pack("<BB9s9s", rx, tx_can, call, to))
+
+    def m17_settings_update(self, **kw):
+        """m17_settings with the settings in force (the m17 view section) changed only where kw says."""
+        v = self.view(["m17"])
+        if v.get("m17.built") != "1":
+            raise DebugLinkError("unavailable")
+        rx = int(v["m17.rx_can"])
+        cur = {"callsign": v["m17.callsign"], "dst": v["m17.tx_dst"], "rx_can": None if rx == 0xFF else rx,
+               "tx_can": int(v["m17.tx_can"])}
+        cur.update(kw)
+        self.m17_settings(**cur)
 
     def ysf_settings_update(self, **kw):
         """ysf_settings with the DG-IDs in force (the ysf view section) changed only where kw says. In force means
@@ -2306,6 +2329,9 @@ class ItemRecorder(DebugLink):
     def nxdn_settings_update(self, **kw):
         self.nxdn_settings(**kw)
 
+    def m17_settings_update(self, **kw):
+        self.m17_settings(**kw)
+
     def ysf_settings_update(self, **kw):
         if kw.get("bench") is not None:
             raise DebugLinkError("a detour can't change the soft modem's bench options (eq, tone, dcs)")
@@ -2489,7 +2515,7 @@ def cmd_radio(link, a):
         link.vibrate(args[0] if args else "message")
     elif op == "copy-vfo":            # the channel's settings into the VFO, and open it
         link.vfo_copy()
-    elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf (the VFO's own in the VFO, else temporary)
+    elif op == "mode":                # mode fm|dmr|p25|nxdn|ysf|m17 (the VFO's own in the VFO, else temporary)
         if not args or args[0] not in CHANNEL_MODES:
             raise SystemExit("mode " + "|".join(CHANNEL_MODES))
         link.dmr_fields(mode=args[0])
@@ -2547,6 +2573,23 @@ def cmd_radio(link, a):
             else:
                 raise SystemExit("ysf [dgid=N] [tx_dgid=N] [rx_dgid=N] [vw=on|off] [eq=on|off] [tone=on|off] [dcs=on|off]")
         link.ysf_settings_update(**kw)
+    elif op == "m17":                 # m17 [call=CALLSIGN] [dst=CALLSIGN|@ALL] [can=N] [rx_can=N|any] [tx_can=N]
+        kw = {}
+        for a in args:
+            k, _, val = a.partition("=")
+            if k == "call":
+                kw["callsign"] = val
+            elif k == "dst":
+                kw["dst"] = val
+            elif k == "can":
+                kw["rx_can"] = kw["tx_can"] = int(val, 0)
+            elif k == "rx_can":
+                kw[k] = None if val == "any" else int(val, 0)
+            elif k == "tx_can":
+                kw[k] = int(val, 0)
+            else:
+                raise SystemExit("m17 [call=CALLSIGN] [dst=CALLSIGN|@ALL] [can=N] [rx_can=N|any] [tx_can=N]")
+        link.m17_settings_update(**kw)
     elif op == "cc":                  # cc 0..15
         link.dmr_fields(cc=num(0))
     elif op == "ts":                  # ts 1|2
@@ -3778,6 +3821,8 @@ def self_test():
     check(detour_steps(["radio ysf dgid=5"]) == [(RADIO, bytes([OP_YSF, 5, 5]))], "detour steps: ysf dgid")
     check(detour_steps(["radio ysf tx_dgid=7 vw=on"]) == [(RADIO, bytes([OP_YSF, 7, 0, 0xFF, 1]))],
           "detour steps: ysf vw, bench options left")
+    check(detour_steps(["radio m17 call=n0call can=3"]) ==
+          [(RADIO, bytes([OP_M17, 3, 3]) + b"N0CALL\0\0\0" + bytes(9))], "detour steps: m17")
     check(detour_steps(["radio nxdn ran=3"])[0][1][2:4] == bytes([3, 3]), "detour steps: nxdn ran")
     check(detour_steps(["radio p25 nac=0x123"])[0][1][1:5] == struct.pack("<HH", 0x123, 0x123), "detour steps: p25 nac")
     try:
@@ -3907,7 +3952,7 @@ def main(argv=None):
                                   "monitor", "clear", "reply-cancel", "hotspot-exit", "target", "contact", "call-back",
                                   "target-clear", "focus", "privacy", "scan", "scan-vfo", "beep", "burst", "set", "usb",
                                   "usb-settings", "ppp", "vibrate", "mode", "cc", "ts", "sfr", "copy-vfo", "voice-test", "dtmf",
-                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf",
+                                  "tx-limit", "tx-drive", "pa-keyup", "pa-sweep", "pa-keyrun", "p25", "nxdn", "ysf", "m17",
                                   "roam"])
     p.add_argument("args", nargs="*")
     p = sub.add_parser("data", help="DMR data: sms, call alert, radio check, settings, inbox")
