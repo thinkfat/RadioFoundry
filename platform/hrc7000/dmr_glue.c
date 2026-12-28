@@ -53,6 +53,11 @@ typedef struct {
 	hrc7000_air_buf_t b;
 } air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
+#if AIR_SOFTMODEM_FIR
+// The soft modem with a mode's own receive filter is too big for what is left of the engine: its own memory
+static air_softmodem_t air_sm;
+#define AIR_SM		(&air_sm)
+#else
 // The soft modem lives in the engine's transmit queue and last-header buffer (txq through last_hdr, unused while
 // halted; air_give clears txq_head/txq_tail, and tx_begin clears last_kind before last_hdr can be read; aligned for
 // the state, or the first word store faults because the queue sits at an odd offset in the engine)
@@ -64,6 +69,7 @@ _Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
 	       "the soft modem no longer fits the slot engine's TX state");
 #define AIR_SM \
 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
+#endif
 #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
 static volatile bool air_on;
 static air_event_cb_t air_cb;

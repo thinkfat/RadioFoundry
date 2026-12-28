@@ -94,28 +94,41 @@ _Static_assert(TWO_K * SPS <= EMIT_AT, "the symbols ahead are in the line when o
 // (of the 16 newest steps: what the state has room for; random samples pass a pattern with 8 large steps one time
 // in 28, one with 11 one time in 170)
 
+#if AIR_SOFTMODEM_FIR
+#define FIR_TAPS	AIR_SOFTMODEM_FIR_TAPS
+#endif
 #if AIR_SOFTMODEM_NXDN_RX
-#define NXDN_TAPS	AIR_SOFTMODEM_NXDN_TAPS
 // NXDN's receive filter at five samples a symbol, Q14, summing to 16384 (a held level passes as it is). TS 1-A 3.5 gives
 // root raised cosine 0.2 times the inverse of the transmit shaper; these taps are the least squares fit, over 31
 // taps, of that pair's aim: the transmit pulse (3.4) through them crosses zero at every other symbol. With 3.4's pulse
 // the symbols keep 0.5 % rms of their neighbors, against 11 % through the 3-sample integrate and dump, and the noise
 // bandwidth is 0.9 dB narrower. Symmetric, so the history can be read either way
-static const int16_t nxdn_rx[NXDN_TAPS] = {
+static const int16_t nxdn_rx[FIR_TAPS] = {
 	-513, -118, 307, 578, 576, 277, -223, -746, -1073, -1019, -491, 465, 1664, 2831, 3680, 3994,
 	3680, 2831, 1664, 465, -491, -1019, -1073, -746, -223, 277, 576, 578, 307, -118, -513,
 };
+#endif
 
-// The filter over the history, the newest sample at at: Q14 back to the input's units
-SM_HOT static int32_t nxdn_filter(const int16_t *x, unsigned at)
+#if AIR_SOFTMODEM_M17_RX
+// M17's, for its root raised cosine 0.5 pulse: tools/air_rx_filter.py fits it through the interpolator above, for a path
+// to 3.2 kHz and a discriminator's noise. Q14 and symmetric as NXDN's
+static const int16_t m17_rx[FIR_TAPS] = {
+	-281, 134, 133, 87, 139, 171, 51, -210, -486, -606, -386, 297, 1373, 2556, 3466, 3806,
+	3466, 2556, 1373, 297, -386, -606, -486, -210, 51, 171, 139, 87, 133, 134, -281,
+};
+#endif
+
+#if AIR_SOFTMODEM_FIR
+// The filter h over the history, the newest sample at at: Q14 back to the input's units
+SM_HOT static int32_t fir_filter(const int16_t *h, const int16_t *x, unsigned at)
 {
 	int32_t acc = 0;
 	unsigned k = 0;
 
-	for (unsigned i = at + 1; i < NXDN_TAPS; i++)
-		acc += nxdn_rx[k++] * x[i];
+	for (unsigned i = at + 1; i < FIR_TAPS; i++)
+		acc += h[k++] * x[i];
 	for (unsigned i = 0; i <= at; i++)
-		acc += nxdn_rx[k++] * x[i];
+		acc += h[k++] * x[i];
 	return (acc + (1 << 13)) >> 14;
 }
 #endif
@@ -335,6 +348,9 @@ void air_softmodem_rx_reset(air_softmodem_t *m)
 	m->scale = (uint16_t)((AIR_SOFT_OUTER / 3) * 256 / LINE_LVL);
 	m->off = 0;
 	m->since_sync = 0xFFFF;
+#if AIR_SOFTMODEM_M17_RX
+	m->since_stray = 0xFFFF;
+#endif
 	m->sync_wait = 0;
 	m->gap = true;
 	m->n = 0;
@@ -371,7 +387,14 @@ bool air_softmodem_rx_open(air_softmodem_t *m, const air_profile_t *p, uint32_t 
 	m->box = (p->shape == AIR_SHAPE_C4FM || p->shape == AIR_SHAPE_NRZ || p->shape == AIR_SHAPE_HDQPSK) ? SPS : 3;
 #if AIR_SOFTMODEM_NXDN_RX
 	// NXDN's pulse gets its own filter, which gives the level itself
-	m->fir = p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper;
+	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 20 && p->shaper)
+		m->fir = nxdn_rx;
+#endif
+#if AIR_SOFTMODEM_M17_RX
+	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 50 && !p->shaper)
+		m->fir = m17_rx;
+#endif
+#if AIR_SOFTMODEM_FIR
 	if (m->fir)
 		m->box = 1;
 #endif
@@ -1206,6 +1229,10 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 	m->n++;
 	if (m->since_sync != 0xFFFF)
 		m->since_sync++;
+#if AIR_SOFTMODEM_M17_RX
+	if (m->since_stray != 0xFFFF)
+		m->since_stray++;
+#endif
 #if CONFIG_AIR_RX_ADAPT
 	if (m->ad && m->ad->quiet != 0xFFFF && ++m->ad->quiet == (uint32_t)m->p->sym_rate * ADAPT_FORGET_S)
 		adapt_reset(m->ad, true);
@@ -1213,6 +1240,37 @@ SM_HOT static void emit(air_softmodem_t *m, uint32_t t_us)
 	if (m->n == AIR_SOFTMODEM_CHUNK)
 		flush(m);
 }
+
+#if AIR_SOFTMODEM_M17_RX
+// A count of symbols that is a whole number of sync spacings, to one symbol
+static bool in_place(const air_softmodem_t *m, uint16_t since)
+{
+	uint16_t every = sync_spacing(m->p), r;
+
+	if (since == 0xFFFF)
+		return false;
+	while (since > every + 1u)	// (at most two rounds while locked)
+		since = (uint16_t)(since - every);
+	r = (uint16_t)(every - since + 1u);
+	return r <= 2 || since <= 1;
+}
+
+// A pattern this short turns up in payload every few frames, off the symbols' centers too, and its timing would spoil
+// the frame it is in. While locked it counts only where one is due (a profile's patterns end at the same symbol of a frame).
+// One elsewhere is remembered, and taken when another follows it by the spacing: the lock was the stray
+#define SHORT_SYNC	10
+
+static bool stray(air_softmodem_t *m)
+{
+	if (m->p->sync[m->cand_sync].nsyms >= SHORT_SYNC || !sync_spacing(m->p) || !m->locked || in_place(m, m->since_sync))
+		return false;
+	if (m->since_stray <= sync_spacing(m->p) + 1u && in_place(m, m->since_stray) && m->since_stray > 1)
+		return false;
+	m->since_stray = 0;
+	m->cand_q = Q_NONE;
+	return true;
+}
+#endif
 
 // A sync's last symbol center is `back` samples back: take its timing, level and offset
 SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
@@ -1222,6 +1280,11 @@ SM_HOT static void commit(air_softmodem_t *m, uint8_t back, uint16_t q_next)
 	uint8_t first = (uint8_t)(back + (s->nsyms - 1) * SPS), d;
 	int8_t sub = 0;
 
+#if AIR_SOFTMODEM_M17_RX
+	if (stray(m))
+		return;
+	m->since_stray = 0xFFFF;
+#endif
 #if CONFIG_AIR_RX_ADAPT
 	if (m->ad && !fresh(m))
 		adapt_reset(m->ad, false);	// a new lock: the equalizer from a pass-through, the tone kept
@@ -1438,8 +1501,8 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 	uint32_t out_rate = (uint32_t)m->p->sym_rate * SPS;
 	// From the newest input sample back to the newest filtered one: the interpolator's 47.5 / 12 input samples
 	// (less the phase, below), half the receive filter and the equalizer's time 0
-#if AIR_SOFTMODEM_NXDN_RX
-	unsigned span = m->fir ? AIR_SOFTMODEM_NXDN_TAPS : m->box;
+#if AIR_SOFTMODEM_FIR
+	unsigned span = m->fir ? AIR_SOFTMODEM_FIR_TAPS : m->box;
 #else
 	unsigned span = m->box;
 #endif
@@ -1538,11 +1601,11 @@ SM_HOT void air_softmodem_rx(air_softmodem_t *m, const int16_t *samples, uint16_
 			int32_t y = fxp_sat16(fxp_dot16_8(interp[PHASES - 1 - m->ph], &m->in[at + 1]) >> 14);
 			unsigned sa = m->sum_at, r = m->ph_r + ph_rstep;
 
-#if AIR_SOFTMODEM_NXDN_RX
+#if AIR_SOFTMODEM_FIR
 			if (m->fir) {
 				m->sum[sa] = (int16_t)y;
-				m->acc = nxdn_filter(m->sum, sa);
-				m->sum_at = (uint8_t)(sa + 1 == NXDN_TAPS ? 0 : sa + 1);
+				m->acc = fir_filter(m->fir, m->sum, sa);
+				m->sum_at = (uint8_t)(sa + 1 == FIR_TAPS ? 0 : sa + 1);
 			} else
 #endif
 			{

@@ -43,7 +43,14 @@
 #undef AIR_SOFTMODEM_NXDN_RX
 #define AIR_SOFTMODEM_NXDN_RX	0	// no NXDN in the build: not its memory either
 #endif
-#define AIR_SOFTMODEM_NXDN_TAPS	31			// its taps: three symbols each side at five samples a symbol
+// M17's (m17.md 2), in every build with the mode
+#if CONFIG_M17
+#define AIR_SOFTMODEM_M17_RX	1
+#else
+#define AIR_SOFTMODEM_M17_RX	0
+#endif
+#define AIR_SOFTMODEM_FIR	(AIR_SOFTMODEM_NXDN_RX || AIR_SOFTMODEM_M17_RX)
+#define AIR_SOFTMODEM_FIR_TAPS	31			// their taps: three symbols each side at five samples a symbol
 
 typedef void (*air_softmodem_out_t)(const air_chunk_t *c, void *ctx);
 
@@ -147,9 +154,9 @@ typedef struct {
 	uint16_t ph_r;				// pos x phases / den, kept without a divide: its remainder ...
 	uint8_t ph;				// ... and its whole part, the interpolator phase
 	uint8_t slope_n;			// ... which doubles each time this wraps (256 samples), to 2^10
-	// The receive filter (an integrate and dump over box samples, or NXDN's, fir) and its output, the line
-#if AIR_SOFTMODEM_NXDN_RX
-	int16_t sum[AIR_SOFTMODEM_NXDN_TAPS];	// the box's samples, or the filter's: the newest at sum_at - 1
+	// The receive filter (an integrate and dump over box samples, or a mode's own, fir) and its output, the line
+#if AIR_SOFTMODEM_FIR
+	int16_t sum[AIR_SOFTMODEM_FIR_TAPS];	// the box's samples, or the filter's: the newest at sum_at - 1
 #else
 	int16_t sum[AIR_SOFTMODEM_SPS];
 #endif
@@ -157,8 +164,8 @@ typedef struct {
 						// less its line value, x8 line units
 	int32_t acc;
 	uint8_t sum_at, box;		// box: the samples summed, 1 with the filter (its output is the level)
-#if AIR_SOFTMODEM_NXDN_RX
-	bool fir;
+#if AIR_SOFTMODEM_FIR
+	const int16_t *fir;		// the filter's taps, NULL: the integrate and dump
 #endif
 	int8_t line[AIR_SOFTMODEM_LINE];	// line units (16 per symbol level at nominal), a ring: the newest at line_at - 1
 	uint8_t line_at;
@@ -192,6 +199,9 @@ typedef struct {
 	uint16_t scale;				// line units to soft values, x 256 (from the last sync's level)
 	int16_t off;				// the last sync's offset, line units x 256
 	uint16_t since_sync;			// symbols since a sync set the timing (saturates)
+#if AIR_SOFTMODEM_M17_RX
+	uint16_t since_stray;			// ... since a short one out of its place was passed over (saturates)
+#endif
 	uint8_t sync_wait;			// symbols until a found sync's first one goes out, + 1; 0 none
 	uint8_t sync_wait_id;
 	bool gap;				// the next chunk follows a hole in the samples

@@ -68,8 +68,8 @@ typedef struct {
 	hrc6000_air_buf_t b;
 } __attribute__((may_alias)) air_mem_t;
 _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
-#if AIR_SOFTMODEM_NXDN_RX
-// ... and the soft modem, with NXDN's filter too big for what is left of the engine, in its own
+#if AIR_SOFTMODEM_FIR
+// ... and the soft modem, with a mode's own filter too big for what is left of the engine, in its own
 static air_softmodem_t air_sm;
 #define AIR_SM		(&air_sm)
 #else
