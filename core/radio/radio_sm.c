@@ -11205,6 +11205,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #if CONFIG_SCAN
+	debuglink_codec2_radio_phase(C2_RADIO_SCAN);
 	if (scan_on(&sm->scan) && !sm->ptt && sm->view.state != RS_TX && sm->view.state != RS_TX_DENIED && !sm->hotspot) {
 		uint32_t steps = sm->scan.steps;
 		scan_service(sm, &st, now_ms);
@@ -11219,6 +11220,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	}
 #endif
 #endif
+	debuglink_codec2_radio_phase(C2_RADIO_RX);
 #if CONFIG_VOX
 	vox_poll(sm, now_ms);
 	if (vox_enabled(sm) != sm->view.vox_on) {
@@ -11241,7 +11243,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 #if CONFIG_DMR_ROAMING
+	debuglink_codec2_radio_phase(C2_RADIO_ROAM);
 	roam_service(sm, level, now_ms);
+	debuglink_codec2_radio_phase(C2_RADIO_RX);
 #endif
 	if (sm->dmr_running) {
 		return;		// the state follows the call stack (radio_sm_tick), and the stack keeps its own TX time-out
@@ -11334,6 +11338,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		return;
 	}
 
+	debuglink_codec2_radio_phase(C2_RADIO_SQUELCH);
 	// Open on carrier (noise below the level's threshold) and the RX tone, both; the monitor overrides (outputs())
 	follow_tone(sm, st.tone_ok);
 	uint8_t sq = sm->view.squelch;

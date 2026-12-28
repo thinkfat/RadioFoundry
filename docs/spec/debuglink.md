@@ -721,7 +721,7 @@ counts toward that task. The total can be smaller than the corresponding time sw
 exclude time between switch hooks and any tasks beyond the table's capacity. The radio task adds phase labels for
 requests, receive watch, tick, poll, and view publishing. Within the poll it labels codeplug reload checks, volume,
 battery, beeps, audio routing, position, APRS, retune, receive power saving, hardware status, signal levels,
-receive state, and final outputs. The plain `radio` label covers time outside those phases.
+scan, roaming, squelch, remaining receive-state work, and final outputs. The plain `radio` label covers time outside those phases.
 
 The Codec 2 operations are available on an audio-probe build with `CODEC2_BENCH_FRAMES` pointing to 1–104 raw
 eight-byte Codec 2 3200 frames. The benchmark times decoding on its own task with the speaker off. A second command

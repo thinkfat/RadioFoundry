@@ -78,6 +78,9 @@ static const char *const radio_phase_names[] = {
 	[C2_RADIO_SAVE] = "radio.save",
 	[C2_RADIO_RSSI] = "radio.rssi",
 	[C2_RADIO_RX] = "radio.rx",
+	[C2_RADIO_SCAN] = "radio.scan",
+	[C2_RADIO_ROAM] = "radio.roam",
+	[C2_RADIO_SQUELCH] = "radio.sql",
 	[C2_RADIO_OUTPUT] = "radio.out",
 };
 

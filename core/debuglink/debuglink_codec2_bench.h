@@ -22,6 +22,9 @@ typedef enum {
 	C2_RADIO_SAVE,
 	C2_RADIO_RSSI,
 	C2_RADIO_RX,
+	C2_RADIO_SCAN,
+	C2_RADIO_ROAM,
+	C2_RADIO_SQUELCH,
 	C2_RADIO_OUTPUT,
 } codec2_radio_phase_t;
 
