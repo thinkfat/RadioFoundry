@@ -262,4 +262,4 @@ again with the same fixture, the speaker off, TX blocked, and dual watch stopped
 
 The times are elapsed, so they include other tasks that ran during a frame. All three playbacks of the decoded result
 delivered 104 blocks with zero callback gaps over 30 ms or queue underruns. The benchmark task had 1,444 bytes of
-stack free. Encoding ran offline: the test did not take live microphone audio or run the modem's transmit path.
+stack free. The owner reported that the speech was clear. Encoding ran offline: the test did not take live microphone audio or run the modem's transmit path.
