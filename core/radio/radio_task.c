@@ -48,6 +48,7 @@
 #include "queue.h"
 #include "semphr.h"
 #include "app/rtos_static.h"
+#include "debuglink/debuglink_codec2_bench.h"
 
 // Task layout (see core/app/app.c for the whole picture)
 #define RADIO_TASK_PRIORITY	4
@@ -386,6 +387,7 @@ static void radio_task(void *arg)
 	next_watch = next_tick;
 
 	for (;;) {
+		debuglink_codec2_radio_phase(C2_RADIO_REQUESTS);
 		TickType_t due = (int32_t)(next_tick - next_poll) < 0 ? next_tick : next_poll;
 		int32_t left = loop_wait(due);
 		radio_req_t req;
@@ -437,7 +439,9 @@ static void radio_task(void *arg)
 		apply_pending_settings();	// sent while the queue had no room for the request
 		take(0xFF);
 		TickType_t now = xTaskGetTickCount();
+		debuglink_codec2_radio_phase(C2_RADIO_WATCH);
 		loop_run(now, tick_period);
+		debuglink_codec2_radio_phase(C2_RADIO_TICK);
 		bool polled = false;
 		if (woken || (int32_t)(now - next_tick) >= 0) {
 			radio_sm_tick(&sm, hal_millis());
@@ -451,7 +455,9 @@ static void radio_task(void *arg)
 			satellite_run(hal_millis());
 		#endif
 		if ((int32_t)(now - next_poll) >= 0) {
+			debuglink_codec2_radio_phase(C2_RADIO_POLL);
 			radio_sm_poll(&sm, hal_millis());
+			debuglink_codec2_radio_phase(C2_RADIO_OTHER);
 			polled = true;
 #if CONFIG_HOTSPOT
 			radio_hs_watch(&sm, hal_millis());
@@ -469,6 +475,7 @@ static void radio_task(void *arg)
 		    sm.hotspot || sm.serial != published_serial) {
 			published_reqs = req_handled;
 			published_serial = sm.serial;
+			debuglink_codec2_radio_phase(C2_RADIO_PUBLISH);
 			publish();
 		}
 	}

@@ -4,6 +4,7 @@
 // and the everyday features around them (docs/spec/radio-features.md): scan, busy channel lockout, roger beep and
 // 1750 Hz burst, VOX, beeps, the battery monitor and receiver battery saving.
 // No RTOS here: radio_task.c serializes the calls, and the host tests drive it directly.
+#include "debuglink/debuglink_codec2_bench.h"
 #include <string.h>
 #include "board.h"
 #include "radio/voice_gain.h"
@@ -11059,9 +11060,12 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		reload(sm, now_ms);
 		persist(sm, now_ms);
 	}
+	debuglink_codec2_radio_phase(C2_RADIO_VOLUME);
 	follow_volume(sm);
 	follow_volume_b(sm);
+	debuglink_codec2_radio_phase(C2_RADIO_BATTERY);
 	battery_poll(sm, now_ms);
+	debuglink_codec2_radio_phase(C2_RADIO_POLL);
 #if CONFIG_RADIO_DETOUR
 	detour_poll(sm, now_ms);
 #endif
@@ -11082,11 +11086,13 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
 #endif
 #if AUDIO_MUX_BUILT
+	debuglink_codec2_radio_phase(C2_RADIO_AUDIO);
 	if (board.audio == NULL) {
 		audio_mux_host_only(board.host_audio);	// once; NULL or later calls do nothing
 	}
 	audio_mux_service(now_ms);	// the stream for a host audio session or APRS (after the beep: it may have stopped it)
 	audio_mux_fm_rx(fm_hears(sm) && sm->view.state != RS_TX, now_ms);
+	debuglink_codec2_radio_phase(C2_RADIO_POLL);
 #endif
 #if CONFIG_NET_USRP
 	host_audio_watch(sm, now_ms);
@@ -11095,8 +11101,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	position_tick(now_ms);	// before APRS reads the position
 #endif
 #if CONFIG_APRS
+	debuglink_codec2_radio_phase(C2_RADIO_APRS);
 	if (!radio_host_tx())	// nothing to beacon or hear while a host transmits (radio/host_tx.h)
 		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
+	debuglink_codec2_radio_phase(C2_RADIO_POLL);
 #endif
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
@@ -11130,12 +11138,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		return;		// the bench has the modem: no squelch, scan or time-out here (bench_tick caps a keying)
 	}
 #endif
+	debuglink_codec2_radio_phase(C2_RADIO_STATUS);
 #if CONFIG_BCAST_FM
 	if (sm->view.bcast && own_rx)
 		bcast_status(sm, &st);
 	else
 #endif
 	board.radio->status(&st);
+	debuglink_codec2_radio_phase(C2_RADIO_POLL);
 #if CONFIG_AM_RX
 	if (sm->view.am && own_rx) {
 		st.tone_ok = true;	// no sub-audio in AM; the board gives the AM squelch value (hal_radio.h rx_am)

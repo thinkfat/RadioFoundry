@@ -10,6 +10,7 @@
 #include "codec2/codec2_3200.h"
 #include "codec2_bench_frames.h"
 #include "debuglink/debuglink_proto.h"
+#include "debuglink/debuglink_codec2_bench.h"
 #include "hal_time.h"
 #include "radio/radio.h"
 #include "radio/tx_limit.h"
@@ -44,7 +45,7 @@ static uint32_t worst_frame, worst_spectrum_us, worst_harmonics_us, worst_synthe
 static uint32_t worst_off_cpu_us, max_on_cpu_us, late_on_cpu_frames;
 
 #ifdef RFOUNDRY_CODEC2_TASK_TRACE
-#define BENCH_TRACE_TASKS 12u
+#define BENCH_TRACE_TASKS 24u
 #define BENCH_TASK_NAME_BYTES 12u
 
 typedef struct {
@@ -56,6 +57,36 @@ static volatile bool measure_switches;
 static volatile uint32_t switched_out_us, switched_in_us, off_cpu_us;
 static bench_task_time_t preemptors[BENCH_TRACE_TASKS];
 static unsigned preemptor_count;
+static codec2_radio_phase_t radio_phase;
+
+static const char *const radio_phase_names[] = {
+	[C2_RADIO_OTHER] = "radio",
+	[C2_RADIO_REQUESTS] = "radio.req",
+	[C2_RADIO_WATCH] = "radio.watch",
+	[C2_RADIO_TICK] = "radio.tick",
+	[C2_RADIO_POLL] = "radio.poll",
+	[C2_RADIO_PUBLISH] = "radio.pub",
+	[C2_RADIO_VOLUME] = "radio.vol",
+	[C2_RADIO_BATTERY] = "radio.batt",
+	[C2_RADIO_AUDIO] = "radio.audio",
+	[C2_RADIO_APRS] = "radio.aprs",
+	[C2_RADIO_STATUS] = "radio.stat",
+};
+
+static void account_slice(const char *name, uint32_t elapsed)
+{
+	for (unsigned i = 0; i < BENCH_TRACE_TASKS; i++) {
+		bench_task_time_t *entry = &preemptors[i];
+		if (i == preemptor_count) {
+			str_copy(entry->name, sizeof entry->name, name);
+			preemptor_count++;
+		}
+		if (strncmp(entry->name, name, sizeof entry->name - 1) == 0) {
+			entry->frame_us += elapsed;
+			return;
+		}
+	}
+}
 
 // The scheduler calls these hooks with interrupts masked. Sample the outgoing
 // task's name here while its control block is valid.
@@ -68,17 +99,8 @@ void debuglink_codec2_switch_out(const void *handle, const char *name)
 		switched_out_us = now;
 		return;
 	}
-	for (unsigned i = 0; i < BENCH_TRACE_TASKS; i++) {
-		bench_task_time_t *entry = &preemptors[i];
-		if (i == preemptor_count) {
-			str_copy(entry->name, sizeof entry->name, name);
-			preemptor_count++;
-		}
-		if (strncmp(entry->name, name, sizeof entry->name - 1) == 0) {
-			entry->frame_us += now - switched_in_us;
-			break;
-		}
-	}
+	const char *label = strcmp(name, "radio") == 0 ? radio_phase_names[radio_phase] : name;
+	account_slice(label, now - switched_in_us);
 }
 
 void debuglink_codec2_switch_in(const void *handle)
@@ -95,18 +117,19 @@ void debuglink_codec2_switch_in(const void *handle)
 static size_t task_result(uint8_t *out, size_t cap)
 {
 	const size_t record_size = BENCH_TASK_NAME_BYTES + 8;
-	size_t reply_size = 2 + preemptor_count * record_size;
 	if (state != BENCH_DONE && state != BENCH_FAILED) {
 		out[0] = DL_ST_BUSY;
 		return 1;
 	}
+	unsigned count = preemptor_count;
+	size_t reply_size = 2 + count * record_size;
 	if (cap < reply_size) {
 		out[0] = DL_ST_BAD_ARG;
 		return 1;
 	}
 	out[0] = DL_ST_OK;
-	out[1] = (uint8_t)preemptor_count;
-	for (unsigned i = 0; i < preemptor_count; i++) {
+	out[1] = (uint8_t)count;
+	for (unsigned i = 0; i < count; i++) {
 		const bench_task_time_t *entry = &preemptors[i];
 		uint8_t *record = out + 2 + i * record_size;
 		memcpy(record, entry->name, BENCH_TASK_NAME_BYTES);
@@ -118,6 +141,24 @@ static size_t task_result(uint8_t *out, size_t cap)
 	return reply_size;
 }
 #endif
+
+// A phase can end without a context switch. Close that part of the radio
+// slice before updating its label for the scheduler's switch-out hook.
+void debuglink_codec2_radio_phase(codec2_radio_phase_t phase)
+{
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+	taskENTER_CRITICAL();
+	if (measure_switches && phase != radio_phase) {
+		uint32_t now = hal_micros();
+		account_slice(radio_phase_names[radio_phase], now - switched_in_us);
+		switched_in_us = now;
+	}
+	radio_phase = phase;
+	taskEXIT_CRITICAL();
+#else
+	(void)phase;
+#endif
+}
 
 static void reset_decoder(void)
 {
