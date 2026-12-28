@@ -795,11 +795,13 @@ M17 goes out as samples through the modem's FM modulator ([modem-hrc7000.md](mod
 
 | What | Result |
 |---|---|
-| Decoding | the link setup frame and all 132 stream frames of each, no symbol error (this tree's own call receiver on hard decisions) |
+| Decoding | the link setup frame and all 132 stream frames of each, no symbol error (this tree's own call receiver on hard decisions). An independent M17 analyzer decoded a third one: callsigns, voice, no lost frame, no bit error in the syncs |
 | Deviation | 802 Hz per level where the path is flat (M17: 800); the tones at the symbol centers read 768 and 2353 Hz |
+| Analyzer | tones 783 and 2336 Hz, 99 % of the power within 8.7 kHz, carrier 344 Hz high (0.8 ppm, the receiver's own error of up to 100 Hz included) |
 | Response against M17's pulse | within 0.5 dB to 2.4 kHz, -3 dB at 2.8 kHz, -8 dB at 3.2 kHz, -14 dB at 3.5 kHz; no delay error |
 | Symbol error | 0.13 to 0.16 rms where the outer level is 3. The response accounts for 0.06 of it, so there is no equalizer |
 | Voice encoder | in the audio task beside the modem: no frame dropped, no underrun, 4.4 KB of the task's stack free |
+| Microphone | speech at about -39 dBFS after 4 dB of gain (Mic gain step 7): clear but very low. The key-up leaves a click in the first 0.1 s |
 
 VHF, higher power and receive are unmeasured.
 
