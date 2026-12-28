@@ -803,6 +803,7 @@ M17 goes out as samples through the modem's FM modulator ([modem-hrc7000.md](mod
 | Voice encoder | in the audio task beside the modem: no frame dropped, no underrun, 4.4 KB of the task's stack free |
 | Microphone | speech at about -39 dBFS after 4 dB of gain (Mic gain step 7): clear but very low. With 12 dB more for M17: -18 dBFS, spoken louder, peaks 0.3 dB under full scale, 2 dB taken back by the limiter. Now 9 dB (`mic_m17_db`): -26 dBFS, spoken softer, peak 10075, the limiter idle. The samples sit on an offset of about +4200 or -4200 (inferred from the peak of a silent transmission and the click it makes in the codec); M17 removes it: no click in the recording |
 | Stored channel | a call from one (kind 104) goes to its destination, read by the independent analyzer. Its access number (5) reads back from a recording with this tree's own receiver (TYPE 0x0285), all 135 stream frames without a corrected bit |
+| Level | flat within 0.1 dB over a 10 s call with nobody touching the radio. It moved by up to 10 dB in calls with the microphone in hand, received as leakage from a dummy load |
 
 VHF, higher power and receive are unmeasured.
 
