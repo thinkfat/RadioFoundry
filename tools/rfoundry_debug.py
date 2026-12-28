@@ -216,8 +216,9 @@ AUDIO_PROBE = 0x10
 (PROBE_STATUS, PROBE_REG_READ, PROBE_REG_WRITE, PROBE_START, PROBE_STOP, PROBE_SAMPLES, PROBE_RAM_READ,
  PROBE_RAM_WRITE, PROBE_WATCH, PROBE_MUSIC, PROBE_MOD, PROBE_RAMFEED, PROBE_PIN_TONE, PROBE_PIN_SCAN, PROBE_PIN_PWM) = range(15)
 PROBE_CODEC2_START, PROBE_CODEC2_RESULT, PROBE_CODEC2_TASKS = 15, 16, 17
-PROBE_CODEC2_LIVE, PROBE_CODEC2_LOOPBACK = 2, 3
+PROBE_CODEC2_LIVE, PROBE_CODEC2_LOOPBACK, PROBE_CODEC2_MIC, PROBE_CODEC2_MIC_PLAY = 2, 3, 4, 5
 PROBE_CODEC2_MAX_REPEATS = 30
+PROBE_CODEC2_MAX_MIC_S = 30
 PROBE_RAM_CHUNK = 56          # bytes per RAM_WRITE request (request payload 64: op, page, address, data)
 PROBE_RAM_READ_MAX = 1000
 PROBE_NO_RAM = 0xFFFF
@@ -703,6 +704,14 @@ class DebugLink:
     def probe_codec2_loopback(self):
         self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_LOOPBACK)))
 
+    def probe_codec2_mic(self, seconds):
+        if not 1 <= seconds <= PROBE_CODEC2_MAX_MIC_S:
+            raise DebugLinkError(f"Codec 2 recording must be 1 to {PROBE_CODEC2_MAX_MIC_S} seconds")
+        self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_MIC, seconds)))
+
+    def probe_codec2_mic_play(self):
+        self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_MIC_PLAY)))
+
     def probe_codec2_result(self):
         _, data = self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_RESULT,)))
         fields = ("state", "frames", "min_us", "max_us", "total_us", "late_frames", "stack_free",
@@ -710,8 +719,9 @@ class DebugLink:
                   "pcm_underruns", "queue_timeouts", "worst_frame", "worst_spectrum_us", "worst_harmonics_us",
                   "worst_synthesis_us", "worst_off_cpu_us", "max_on_cpu_us", "late_on_cpu_frames",
                   "encode_min_us", "encode_max_us", "encode_total_us", "encode_late_frames", "loopback_max_us",
-                  "encode_pitch_us", "encode_lpc_us", "encode_pack_us")
-        formats = {37: "<B9I", 49: "<B12I", 57: "<B14I", 85: "<B21I", 117: "<B29I"}
+                  "encode_pitch_us", "encode_lpc_us", "encode_pack_us",
+                  "mic_frames", "mic_lost", "mic_latency_us", "mic_peak_in", "mic_peak_out")
+        formats = {37: "<B9I", 49: "<B12I", 57: "<B14I", 85: "<B21I", 117: "<B29I", 137: "<B34I"}
         if len(data) not in formats:
             raise DebugLinkError(f"Unexpected Codec 2 benchmark result size ({len(data)} bytes)")
         values = struct.unpack(formats[len(data)], data)
@@ -3033,6 +3043,22 @@ def cmd_aprobe(link, a):
         result = link.probe_codec2_wait(timeout=180)
         print(json.dumps(result, indent=2))
         return int(result["state"] != 3)
+    elif a.op == "codec2-mic":
+        if len(args) > 1:
+            raise SystemExit("aprobe codec2-mic [SECONDS]")
+        seconds = num(args[0]) if args else 10
+        link.probe_codec2_mic(seconds)
+        result = link.probe_codec2_wait(timeout=seconds + 5)
+        print(json.dumps(result, indent=2))
+        return int(result["state"] != 3 or any(result[k] for k in ("mic_lost", "encode_late_frames", "callback_gaps")))
+    elif a.op == "codec2-mic-play":
+        if args:
+            raise SystemExit("aprobe codec2-mic-play")
+        link.probe_codec2_mic_play()
+        result = link.probe_codec2_wait(timeout=PROBE_CODEC2_MAX_MIC_S + 5)
+        print(json.dumps(result, indent=2))
+        return int(result["state"] != 3 or result["played_frames"] != result["mic_frames"]
+                   or any(result[k] for k in ("late_frames", "callback_gaps", "pcm_underruns", "queue_timeouts")))
     elif a.op == "codec2-play":
         if args:
             raise SystemExit("aprobe codec2-play")
@@ -3792,7 +3818,7 @@ def self_test():
     check(probe.payload == (AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_LIVE, 10))),
           "Codec 2 live request includes the repeat count")
     for count, last_field in ((9, "max_callback_us"), (12, "synthesis_us"), (14, "queue_timeouts"),
-                              (21, "late_on_cpu_frames"), (29, "encode_pack_us")):
+                              (21, "late_on_cpu_frames"), (29, "encode_pack_us"), (34, "mic_peak_out")):
         probe.result = struct.pack(f"<B{count}I", 3, *range(1, count + 1))
         result = probe.probe_codec2_wait(1)
         check(result["state"] == 3 and result[last_field] == count and len(result) == count + 1,
@@ -3800,6 +3826,12 @@ def self_test():
     probe.probe_codec2_loopback()
     check(probe.payload == (AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_LOOPBACK))),
           "Codec 2 loopback request selects PCM encoding")
+    probe.probe_codec2_mic(10)
+    check(probe.payload == (AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_MIC, 10))),
+          "Codec 2 microphone request includes the seconds")
+    probe.probe_codec2_mic_play()
+    check(probe.payload == (AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_MIC_PLAY))),
+          "Codec 2 recording playback request")
     probe.result = bytes((2,)) + struct.pack("<12sII12sII", b"audio", 431, 2034, b"radio", 600, 3100)
     check(probe.probe_codec2_tasks() ==
           [{"task": "audio", "worst_us": 431, "late_us": 2034}, {"task": "radio", "worst_us": 600, "late_us": 3100}],
@@ -4003,7 +4035,8 @@ def main(argv=None):
     p.add_argument("--out", help="dump directory outside any git tree (required for dump and claim)")
     p = sub.add_parser("aprobe", help="audio probe: chip registers and PCM levels (CONFIG_BENCH_DIAG builds)")
     p.add_argument("op", choices=["status", "reg", "wreg", "start", "stop", "samples", "ram", "wram", "watch", "music",
-                                     "mod", "codec2-live", "codec2-tasks", "codec2-loopback", "codec2-play"])
+                                     "mod", "codec2-live", "codec2-tasks", "codec2-loopback", "codec2-play",
+                                     "codec2-mic", "codec2-mic-play"])
     p.add_argument("args", nargs="*")
     p.add_argument("-o", "--output", help="samples: also write the block as raw 16-bit stereo; ram: the bytes")
     p = sub.add_parser("detour", help="temporary changes the radio reverts by itself (debuglink.md 7.4)")

@@ -15,6 +15,10 @@
 #include "radio/radio.h"
 #include "radio/tx_limit.h"
 #include "ui/fmt.h"
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+#include "dsp/miclimit.h"
+#include "radio/mic_gain.h"
+#endif
 
 #define FRAMES (sizeof(fixture) / sizeof(fixture[0]))
 #ifdef RFOUNDRY_CODEC2_BENCH_PCM
@@ -33,7 +37,7 @@
 
 _Static_assert(AUDIO_BLOCK_SAMPLES == CODEC2_3200_SAMPLES, "Codec 2 PCM block size");
 
-enum { BENCH_IDLE, BENCH_TIMING, BENCH_PLAYING, BENCH_DONE, BENCH_FAILED };
+enum { BENCH_IDLE, BENCH_TIMING, BENCH_PLAYING, BENCH_DONE, BENCH_FAILED };	// timing includes recording
 
 static TaskHandle_t task;
 static volatile uint8_t state;
@@ -46,7 +50,26 @@ static uint32_t prepared_frames;
 static bool loopback;
 static codec2_3200_encoder_t encoder;
 static uint32_t enc_min_us, enc_max_us, enc_total_us, enc_late, max_pipeline_us;
+
+// A live recording: the audio callback queues microphone blocks and the task encodes each as it comes, as a
+// transmission would. Only the frames are kept, in the prepared PCM's memory.
+#define MIC_QUEUE_BLOCKS 2u
+#define MIC_SETTLE_BLOCKS 10u	// the input's first 200 ms, not recorded
+typedef struct {
+	uint32_t at_us;
+	int16_t pcm[CODEC2_3200_SAMPLES];
+} mic_block_t;
+static QueueHandle_t mic_queue;
+static miclimit_t mic_limit;
+static uint8_t (*const recorded)[CODEC2_3200_BYTES] = (uint8_t (*)[CODEC2_3200_BYTES])pcm;
+static uint32_t mic_target, mic_frames, max_latency_us;
+static volatile uint32_t mic_seen, mic_lost;
+_Static_assert(DL_PROBE_CODEC2_MAX_MIC_S * 1000u / AUDIO_BLOCK_MS * CODEC2_3200_BYTES <= sizeof pcm,
+	       "Codec 2 recording size");
 #endif
+// What live playback decodes: the fixture or the recording
+static const uint8_t (*live_source)[CODEC2_3200_BYTES];
+static uint32_t live_source_frames;
 static QueueHandle_t live_queue;
 static uint8_t live_repeats;
 static uint32_t stream_frames;
@@ -262,6 +285,19 @@ static void decode(void)
 }
 
 #ifdef RFOUNDRY_CODEC2_BENCH_PCM
+static void encode_frame(const int16_t *input, uint8_t *frame)
+{
+	uint32_t start = hal_micros();
+	codec2_3200_encode(&encoder, input, frame);
+	uint32_t elapsed = hal_micros() - start;
+	if (elapsed < enc_min_us)
+		enc_min_us = elapsed;
+	if (elapsed > enc_max_us)
+		enc_max_us = elapsed;
+	enc_total_us += elapsed;
+	enc_late += elapsed >= FRAME_US;
+}
+
 static void encode_loopback(void)
 {
 	reset_decoder();
@@ -270,14 +306,7 @@ static void encode_loopback(void)
 	for (unsigned i = 0; i < PCM_FRAMES; i++) {
 		uint8_t frame[CODEC2_3200_BYTES];
 		uint32_t start = hal_micros();
-		codec2_3200_encode(&encoder, pcm_fixture[i], frame);
-		uint32_t elapsed = hal_micros() - start;
-		if (elapsed < enc_min_us)
-			enc_min_us = elapsed;
-		if (elapsed > enc_max_us)
-			enc_max_us = elapsed;
-		enc_total_us += elapsed;
-		enc_late += elapsed >= FRAME_US;
+		encode_frame(pcm_fixture[i], frame);
 		decode_frame(frame, pcm[i]);
 		uint32_t pipeline = hal_micros() - start;
 		if (pipeline > max_pipeline_us)
@@ -290,15 +319,8 @@ static void encode_loopback(void)
 }
 #endif
 
-static void play_block(const int16_t *mic, int16_t *speaker, void *ctx)
+static void time_callback(void)
 {
-	(void)mic;
-	(void)ctx;
-	if (played >= stream_frames) {
-		memset(speaker, 0, sizeof pcm[0]);
-		return;
-	}
-
 	uint32_t now = hal_micros();
 	if (have_callback) {
 		uint32_t elapsed = now - last_callback_us;
@@ -308,7 +330,68 @@ static void play_block(const int16_t *mic, int16_t *speaker, void *ctx)
 	}
 	last_callback_us = now;
 	have_callback = true;
+}
 
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+static void record_block(const int16_t *mic, int16_t *speaker, void *ctx)
+{
+	static mic_block_t block;	// the audio task's stack is small
+	(void)ctx;
+	block.at_us = hal_micros();
+	memcpy(block.pcm, mic, sizeof block.pcm);
+	memset(speaker, 0, sizeof block.pcm);
+	if (mic_seen >= MIC_SETTLE_BLOCKS + mic_target)
+		return;
+	time_callback();
+	if (mic_seen++ >= MIC_SETTLE_BLOCKS && xQueueSend(mic_queue, &block, 0) != pdTRUE)
+		mic_lost++;
+}
+
+static bool record(void)
+{
+	static mic_block_t block;
+	const hal_audio_t *audio = board.audio;
+	const uint16_t gain = radio_mic_pcm_q8();
+
+	reset_decoder();
+	codec2_3200_encoder_reset(&encoder);
+	enc_min_us = UINT32_MAX;
+	miclimit_reset(&mic_limit, gain);
+	have_callback = false;
+	if (!mic_queue)
+		mic_queue = RTOS_QUEUE(MIC_QUEUE_BLOCKS, sizeof(mic_block_t));
+	xQueueReset(mic_queue);
+	if (!audio->start(record_block, NULL))
+		return false;
+	bool ok = true;
+	while (mic_frames + mic_lost < mic_target) {
+		if (xQueueReceive(mic_queue, &block, pdMS_TO_TICKS(1000)) != pdTRUE) {
+			// The last blocks can be lost ones: no more come then.
+			ok = mic_frames + mic_lost >= mic_target;
+			break;
+		}
+		miclimit_block(&mic_limit, gain, block.pcm, block.pcm, CODEC2_3200_SAMPLES);
+		encode_frame(block.pcm, recorded[mic_frames]);
+		uint32_t latency = hal_micros() - block.at_us;
+		if (latency > max_latency_us)
+			max_latency_us = latency;
+		mic_frames++;
+	}
+	audio->stop();
+	return ok && mic_frames != 0;
+}
+#endif
+
+static void play_block(const int16_t *mic, int16_t *speaker, void *ctx)
+{
+	(void)mic;
+	(void)ctx;
+	if (played >= stream_frames) {
+		memset(speaker, 0, sizeof pcm[0]);
+		return;
+	}
+
+	time_callback();
 	if (live_repeats) {
 		if (xQueueReceive(live_queue, speaker, 0) != pdTRUE) {
 			memset(speaker, 0, sizeof pcm[0]);
@@ -327,7 +410,7 @@ static bool queue_frame(unsigned i)
 {
 	int16_t block[CODEC2_3200_SAMPLES];
 
-	decode_frame(fixture[i % FRAMES], block);
+	decode_frame(live_source[i % live_source_frames], block);
 	if (xQueueSend(live_queue, block, pdMS_TO_TICKS(LIVE_QUEUE_TIMEOUT_MS)) == pdTRUE)
 		return true;
 	queue_timeouts++;
@@ -339,7 +422,7 @@ static bool play(void)
 	const hal_audio_t *audio = board.audio;
 	played = gaps = max_callback_us = 0;
 	have_callback = false;
-	stream_frames = live_repeats ? (uint32_t)FRAMES * live_repeats : prepared_frames;
+	stream_frames = live_repeats ? live_source_frames * live_repeats : prepared_frames;
 	unsigned primed = 0;
 
 	if (live_repeats) {
@@ -387,7 +470,9 @@ static void codec2_bench_task(void *arg)
 		ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 		bool ok = true;
 #ifdef RFOUNDRY_CODEC2_BENCH_PCM
-		if (state == BENCH_TIMING && loopback)
+		if (state == BENCH_TIMING && mic_target)
+			ok = record();
+		else if (state == BENCH_TIMING && loopback)
 			encode_loopback();
 		else
 #endif
@@ -402,7 +487,8 @@ static void codec2_bench_task(void *arg)
 	}
 }
 
-static uint8_t start(uint8_t mode, uint8_t repeats)
+// count: the repeats of live playback, the seconds of a recording
+static uint8_t start(uint8_t mode, uint8_t count)
 {
 	tx_limit_info_t tx;
 	tx_limit_get(&tx, NULL, 0);
@@ -410,10 +496,18 @@ static uint8_t start(uint8_t mode, uint8_t repeats)
 		return DL_ST_REFUSED;
 	if (state == BENCH_TIMING || state == BENCH_PLAYING)
 		return DL_ST_BUSY;
-	bool playback = mode == DL_PROBE_CODEC2_PLAYBACK || mode == DL_PROBE_CODEC2_LIVE;
-	if (playback && ((mode == DL_PROBE_CODEC2_PLAYBACK && !prepared_frames) || !board.audio ||
-			 !board.audio->start || !board.audio->stop || !board.audio->speaker_pcm))
+	bool recording = mode == DL_PROBE_CODEC2_MIC;
+	bool playback = mode == DL_PROBE_CODEC2_PLAYBACK || mode == DL_PROBE_CODEC2_LIVE ||
+			mode == DL_PROBE_CODEC2_MIC_PLAY;
+	if ((playback || recording) &&
+	    (!board.audio || !board.audio->start || !board.audio->stop || !board.audio->speaker_pcm))
 		return DL_ST_UNAVAILABLE;
+	if (mode == DL_PROBE_CODEC2_PLAYBACK && !prepared_frames)
+		return DL_ST_UNAVAILABLE;
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	if (mode == DL_PROBE_CODEC2_MIC_PLAY && !mic_frames)
+		return DL_ST_UNAVAILABLE;
+#endif
 	if (!task)
 		RTOS_TASK(codec2_bench_task, "codec2", STACK_WORDS, NULL, BENCH_TASK_PRIORITY, &task);
 	if (!playback) {
@@ -421,12 +515,26 @@ static uint8_t start(uint8_t mode, uint8_t repeats)
 		played = gaps = max_callback_us = 0;
 	}
 #ifdef RFOUNDRY_CODEC2_BENCH_PCM
-	if (mode != DL_PROBE_CODEC2_PLAYBACK) {
-		loopback = mode == DL_PROBE_CODEC2_LOOPBACK;
+	if (mode != DL_PROBE_CODEC2_PLAYBACK && mode != DL_PROBE_CODEC2_MIC_PLAY) {
+		loopback = mode == DL_PROBE_CODEC2_LOOPBACK || recording;
 		enc_min_us = enc_max_us = enc_total_us = enc_late = max_pipeline_us = 0;
+		// Anything that prepares PCM overwrites the recording.
+		mic_target = recording ? count * 1000u / AUDIO_BLOCK_MS : 0;
+		if (!playback) {
+			mic_frames = mic_seen = mic_lost = max_latency_us = 0;
+			miclimit_reset(&mic_limit, 0);
+		}
 	}
 #endif
-	live_repeats = repeats;
+	live_source = fixture;
+	live_source_frames = FRAMES;
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+	if (mode == DL_PROBE_CODEC2_MIC_PLAY) {
+		live_source = (const uint8_t (*)[CODEC2_3200_BYTES])recorded;
+		live_source_frames = mic_frames;
+	}
+#endif
+	live_repeats = playback ? count : 0;
 	pcm_underruns = queue_timeouts = 0;
 	state = playback ? BENCH_PLAYING : BENCH_TIMING;
 	xTaskNotifyGive(task);
@@ -448,6 +556,15 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 		} else if (len == 3 && req[1] == DL_PROBE_CODEC2_LIVE &&
 			 req[2] >= 1u && req[2] <= DL_PROBE_CODEC2_MAX_REPEATS)
 			out[0] = start(req[1], req[2]);
+		else if ((len == 3 && req[1] == DL_PROBE_CODEC2_MIC &&
+			  req[2] >= 1u && req[2] <= DL_PROBE_CODEC2_MAX_MIC_S) ||
+			 (len == 2 && req[1] == DL_PROBE_CODEC2_MIC_PLAY)) {
+#ifdef RFOUNDRY_CODEC2_BENCH_PCM
+			out[0] = start(req[1], len == 3 ? req[2] : 1);
+#else
+			out[0] = DL_ST_UNAVAILABLE;
+#endif
+		}
 		return 1;
 	}
 	if (req[0] == DL_PROBE_OP_CODEC2_TASKS) {
@@ -462,7 +579,7 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 #endif
 	}
 #ifdef RFOUNDRY_CODEC2_BENCH_PCM
-	uint32_t results[29] = { 0 };
+	uint32_t results[34] = { 0 };
 #else
 	uint32_t results[21] = { 0 };
 #endif
@@ -507,6 +624,11 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 			results[27] = encoder.lpc_us;
 			results[28] = encoder.pack_us;
 		}
+		results[29] = mic_frames;
+		results[30] = mic_lost;
+		results[31] = max_latency_us;
+		results[32] = mic_limit.peak_in;
+		results[33] = mic_limit.peak_out;
 #endif
 	}
 	for (unsigned i = 0; i < sizeof results / sizeof results[0]; i++) {
