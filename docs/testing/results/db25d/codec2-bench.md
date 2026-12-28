@@ -50,3 +50,27 @@ idle modem, with playback tested separately.
 
 Speaker playback of the final build delivered all 104 predecoded blocks. The longest interval between
 callbacks was 20.046 ms, with zero callback gaps over 30 ms and no change in the speaker underrun counter.
+
+## Paced speaker playback
+
+Build `ab2f97b5` decoded 15 repeats of the 104-frame fixture while the speaker callback consumed a two-block
+PCM queue. The radio started on an idle FM channel with the RAM-only TX limit set to block.
+
+| Measurement | Result |
+|---|---:|
+| Frames decoded | 1,560 |
+| PCM blocks delivered | 1,560 |
+| Decode time, minimum | 6.851 ms |
+| Decode time, mean | 10.162 ms |
+| Decode time, maximum | 24.739 ms |
+| Frames at or above 20 ms | 45 (2.9%) |
+| Minimum free stack on the benchmark task | 1,144 bytes |
+| Longest interval between speaker callbacks | 20.079 ms |
+| Speaker callback gaps over 30 ms | 0 |
+| PCM queue underruns | 0 |
+| Producer queue timeouts | 0 |
+| Change in the modem's speaker queue underrun counter | 0 |
+
+All blocks reached the speaker path over 31.2 seconds of audio. The run failed the benchmark's requirement that each
+decode finish in under 20 ms. The queue absorbed the longer decodes for this fixture. Decode timings use elapsed
+time, which includes preemption by other tasks.
