@@ -504,7 +504,7 @@ channel: press **OK** on its Mode until it says YSF, set the DG-ID and RX DG-ID,
 - **DG-ID** (0-99) is in the channel's settings: the radio sends it and hears only calls with it. 00 sends 0 and hears
   every DG-ID. (The codeplug can hold different DG-IDs for sending and hearing; the Codeplug Editor sets them apart.)
 - A YSF channel has no TX contact and no Own ID: YSF names you by your callsign and radio ID.
-- **OK** on Mode steps on to FM, then back round to YSF with its settings as they were. Saving the channel as another
+- **OK** on Mode steps on to M17 on a radio that has it, then FM, then back round to YSF with its settings as they were. Saving the channel as another
   mode removes its YSF settings: the radio asks first.
 - Scan stops on YSF channels and holds on a call you would hear there. Dual watch takes one as A or B, with a channel
   of any other mode as the other one (FM, DMR, P25, NXDN or another YSF channel): the radio listens to each in turn
@@ -530,6 +530,27 @@ network): it asks the node where it is, connects it to a room, disconnects it, a
 
 Each command is a short transmission (about half a second) with your callsign and radio ID, refused where PTT would be
 (receive only, no callsign, outside the bands). The node answers on its own; the page shows the answer as it comes.
+
+### M17 channels
+
+On a radio and build that have M17 ([feature matrix](../feature-matrix.md)), M17 is one of the VFO's modes, after YSF, and a
+channel mode. Set your callsign in **Settings > My radio > Callsign** first: up to 9 letters, digits, - and /. It is the one
+YSF sends too. Without it Home says "No callsign" and the radio won't transmit.
+
+An M17 channel comes from the Codeplug Editor ([M17 in the editor](04-programming.md#m17)), the VFO (**Channels**, **New channel
+from current settings**), or any channel: press **OK** on its Mode until it says M17, and save.
+
+| Setting | Channel's settings | Quick settings tile | Meaning |
+|---|---|---|---|
+| Destination | Destination | **3** Talk to | Whom PTT calls: a callsign, `@ALL` for everyone, or `#` and up to 8 characters. Empty: `@ALL` |
+| RX access number | RX CAN | **2** | Only calls with this number play, 0-15. **Any**, one step past 15, plays them all |
+| TX access number | TX CAN | **8** | Sent with every call, 0-15 |
+
+- What you change in quick settings lasts on a channel until you change channel, and in the VFO until the radio is
+  switched off. To keep it, change it in the channel's settings.
+- During a call Home shows who calls whom. "Other CAN: not played" is a call with another access number; "Not voice: not
+  played" carries data or a voice the radio can't decode.
+- Calls heard go into **Recent**.
 
 ### Your radio ID
 

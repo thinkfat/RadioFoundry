@@ -102,7 +102,7 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
 - While a VFO frequency is being typed, Home shows the digits and blanks for the remaining places in place of the old
   frequency, on Large text Home too. In dual watch the selected pane shows them and the other pane keeps its
   frequency. Back removes a digit; OK or # tunes the selected pane.
-- Dual watch derives P25, NXDN and YSF pane modes from their channel kinds. DMR AES and Tier III retain the record's DMR
+- Dual watch derives P25, NXDN, YSF and M17 pane modes from their channel kinds. DMR AES and Tier III retain the record's DMR
   mode. An AES pane keeps its talk target, timeslot and color code; a call without caller details says "DMR call".
 - The RX and TX screens put the number in the title ("TG 91") and the talkgroup's or contact's name on a line of its
   own; a talker alias takes two lines when it needs them. A private call's title says "Private" where a group call's
@@ -118,6 +118,11 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   another DG-ID shows "Other DG-ID: not played", one whose voice the radio doesn't play (VW without the full-rate vocoder) "Not DN voice: not played". The talk line
   shows the DG-ID PTT sends and what goes out ("TX DG 00 DN", "DN+GPS" with our position, "VW"), or "No callsign" in the warning color while PTT is refused for want of one;
   the chips show the power and the DG-ID heard ("RX DG 00"). The radio ID is not on Home ([ysf.md](ysf.md) 6.5).
+- M17 Home names the caller and whom it calls ("N1ABC → @ALL"; the caller alone where both don't fit). A call with another
+  channel access number (CAN) shows "Other CAN: not played", one that carries no voice we can decode "Not voice: not
+  played". Idle, the last caller and its age. The talk line shows whom PTT calls, or in the warning color "No callsign" or
+  "Bad destination" while PTT is refused for it; the chips show the power and the access number heard ("RX CAN 0", "RX CAN
+  Any").
 
 `uiSim --ellipsis` (section 7) lists what is still shortened; `uiSim --layout` fails the build on a middle ellipsis
 with ordinary content.
@@ -234,14 +239,14 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
 - New from current (the first row in Channels: New channel from current settings) fills a copy from what the radio uses now: the channel in use
   with its temporary changes, or the VFO. It opens as an unsaved channel at the lowest free number, named after the
   source with a number appended (or the frequency, from the VFO).
-- OK on Mode steps FM, DMR, P25, NXDN, YSF, then the channel's own kind, and round to FM. A step is offered where it can
-  run: DMR with `CONFIG_DMR`; P25, NXDN and YSF where the radio runs them (`UI_FEAT_P25`, `UI_FEAT_NXDN`, `UI_FEAT_YSF`, as the VFO's
+- OK on Mode steps FM, DMR, P25, NXDN, YSF, M17, then the channel's own kind, and round to FM. A step is offered where it can
+  run: DMR with `CONFIG_DMR`; P25, NXDN, YSF and M17 where the radio runs them (`UI_FEAT_P25`, `UI_FEAT_NXDN`, `UI_FEAT_YSF`, `UI_FEAT_M17`, as the VFO's
   mode tile), and not in a copy made by Copy here, which takes its source's tag and has no block of its own; a kind
   of its own (a trunked channel, [channel-modes.md](channel-modes.md)) only on the channel opened as one, since its
   system can't be picked here. In a listen band only FM. The step back to the mode the channel was opened with
   restores it as it was, with its system and its NAC or RAN: a slip on the row is taken back by pressing on. A
   channel made P25 starts with NAC 293 both ways and squelch normal, one made NXDN with RAN 1 both ways at 9600 bit/s,
-  one made YSF with DG-ID 0 both ways; each keeps its talk target and own ID, and Save writes it as a stored channel of the kind with that block. The
+  one made YSF with DG-ID 0 both ways, one made M17 with access number 0 both ways to `@ALL`; each keeps its talk target and own ID, and Save writes it as a stored channel of the kind with that block. The
   row's changed mark counts the kind. Saving a stored channel of a kind as a plain one or one of another kind
   replaces its tag, so Save asks first on the `discard` screen, titled "Save as FM?" (or "Save as DMR?"; "Unsaved
   Changes" when it becomes another kind): the kind's name and "settings will be removed", "No, keep editing" first (the default; BACK is the same), then "Yes,
@@ -261,11 +266,19 @@ instead of OK pressed once per step. The rows shown follow the copy's mode, so a
   (OK changes what PTT sends, DN or VW), 8 TX DG-ID (no width). A
   DG-ID tile: Up/Down step 0-99, digits type two, OK sets it, the other one stays (`ui_svc_ysf_set`). In the VFO they stay; on a
   stored channel they last until another channel is taken (`radio_ysf_settings_t.temp_chan`). # on Home opens Rooms (a YSF call has no
-  caller's actions). Recent lists a YSF call the same way ("VW: N1ABC") with, when known, the last distance (`ui_recent_t.ysf`); a dual watch pane names the caller the same way, the distance on its third row where the second has no room; Hub > last caller, call back
+  caller's actions). Recent lists a YSF call the same way ("VW: N1ABC") with, when known, the last distance (`ui_recent_t.call`); a dual watch pane names the caller the same way, the distance on its third row where the second has no room; Hub > last caller, call back
   and # skip it, its actions toast "No actions here".
-- Settings > My radio adds, with `CONFIG_YSF`, two rows. YSF callsign: OK opens text entry (up to 10 characters); OK
+- An M17 channel: Mode "M17", then TX CAN, RX CAN and Destination in place of NAC; no TX contact, Own ID or Talkaround. The
+  access numbers go 0-15 as Color code does; RX CAN has "Any" one step past 15. Destination opens text entry (up to 9
+  characters): a callsign, `@ALL`, or `#` and a name; empty is `@ALL`. Text without an M17 address ([m17.md](m17.md) 6) is
+  refused with a toast and changes nothing.
+- On M17 the quick settings are: 2 RX CAN (the squelch doesn't gate M17), 3 Talk to (types the destination), 8 TX CAN;
+  Monitor and VOX are FM's. They last as YSF's do (`ui_svc_m17_set`, `radio_m17_settings_t.temp_chan`). Recent, the hub's
+  last caller and dual watch treat an M17 call as a YSF one, without a prefix or a distance.
+- Settings > My radio adds, with `CONFIG_YSF` or `CONFIG_M17`, the callsign both send ("YSF callsign"; "Callsign" in a build
+  with M17), and with `CONFIG_YSF` the YSF RID. Callsign: OK opens text entry (up to 10 characters); OK
   there writes the YSF record ([ysf-codeplug.md](ysf-codeplug.md) 1), refusing anything but letters, digits, `-` and
-  `/` with a toast; saved empty, the radio name's callsign is used again. YSF RID: read only, OK says it is made from
+  `/` with a toast; saved empty, there is none, and PTT is refused on YSF and M17. YSF RID: read only, OK says it is made from
   the MCU's unique ID and can't be edited ([ysf.md](ysf.md) 6); a radio ID from the fallback ends in "?". About shows
   it too ("YSF RID: ").
 - NAC shows the received NAC in hex, then the sent one where they differ ("F7E/293"); RAN the same in decimal. OK opens
