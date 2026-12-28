@@ -263,3 +263,21 @@ again with the same fixture, the speaker off, TX blocked, and dual watch stopped
 The times are elapsed, so they include other tasks that ran during a frame. All three playbacks of the decoded result
 delivered 104 blocks with zero callback gaps over 30 ms or queue underruns. The benchmark task had 1,444 bytes of
 stack free. The owner reported that the speech was clear. Encoding ran offline: the test did not take live microphone audio or run the modem's transmit path.
+
+## Live microphone
+
+Build `023e64e4` recorded 10 s of the owner speaking into the radio, with TX blocked and dual watch stopped on an FM
+channel. Each 20 ms block went through the radio's microphone gain and was encoded as it arrived. Playback then
+decoded the kept frames live.
+
+| Measurement | Encode while recording | Decode while playing |
+|---|---:|---:|
+| Frames | 500 | 500 |
+| Mean time per frame | 9.5 ms | 8.9 ms |
+| Longest time | 14.3 ms | 12.0 ms |
+| Frames at or above 20 ms | 0 | 0 |
+| Callback gaps over 30 ms | 0 | 0 |
+
+No microphone block was lost, and the longest time from a block's arrival to its encoded frame was 14.5 ms. Playback had
+no queue underruns or producer timeouts. The input peaked at 11,254 of 32,767 before the microphone gain and 17,848
+after it. The modem's transmit path was not running.
