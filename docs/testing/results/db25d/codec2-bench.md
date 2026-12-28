@@ -128,3 +128,21 @@ Each run delivered all 1,560 PCM blocks with zero callback gaps over 30 ms, queu
 timeouts. All decodes took less than 20 ms after subtracting time switched out. The two quiet runs differed
 by 18 deadline misses, and the polled run fell between them. The measurements do not establish an effect
 from polling.
+
+## Task attribution
+
+Build `b8bf9ddf` kept the benchmark at priority 2 and recorded which tasks were selected while it was switched
+out. Two runs used the same idle FM channel with TX blocked and 15 repeats of the same fixture.
+
+| Measurement | Quiet link | Status polling |
+|---|---:|---:|
+| Longest elapsed decode | 21.015 ms | 15.868 ms |
+| Time switched out during the longest decode | 12.731 ms | 8.028 ms |
+| Radio control task time during the longest decode | 11.416 ms | 7.263 ms |
+| Frames at or above 20 ms | 63 | 0 |
+| Frames still at or above 20 ms after subtracting time switched out | 0 | 0 |
+
+In the quiet run the radio task accounted for 711.620 ms across all late frames, or 91% of the time attributed
+to other tasks. Input accounted for 34.257 ms, DMR for 12.262 ms, the host for 12.104 ms, and audio for 7.964 ms.
+Time attributed to a task includes interrupts serviced while it was selected. Both runs delivered all 1,560
+blocks with zero callback gaps over 30 ms, queue underruns, or producer timeouts.
