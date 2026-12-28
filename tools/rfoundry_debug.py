@@ -215,7 +215,7 @@ STORAGE_OP_INFO, STORAGE_OP_READ, STORAGE_OP_CLAIM = range(3)
 AUDIO_PROBE = 0x10
 (PROBE_STATUS, PROBE_REG_READ, PROBE_REG_WRITE, PROBE_START, PROBE_STOP, PROBE_SAMPLES, PROBE_RAM_READ,
  PROBE_RAM_WRITE, PROBE_WATCH, PROBE_MUSIC, PROBE_MOD, PROBE_RAMFEED, PROBE_PIN_TONE, PROBE_PIN_SCAN, PROBE_PIN_PWM) = range(15)
-PROBE_CODEC2_START, PROBE_CODEC2_RESULT = 15, 16
+PROBE_CODEC2_START, PROBE_CODEC2_RESULT, PROBE_CODEC2_TASKS = 15, 16, 17
 PROBE_CODEC2_LIVE = 2
 PROBE_CODEC2_MAX_REPEATS = 30
 PROBE_RAM_CHUNK = 56          # bytes per RAM_WRITE request (request payload 64: op, page, address, data)
@@ -411,7 +411,7 @@ def find_cables():
 READ_ONLY = {"detour": ("status",), "dmrip": ("status", "learn"), "hwopt": None, "support": None, "reg": None, "ping": None, "version": None, "diag": None, "view": None, "bt": ("lines",), "screenshot": None, "log": None, "chip": None,
              "dump": None, "peek": None, "iddb": None, "crash": ("show",), "watchdog": ("show",), "rx2": ("info",),
              "air": ("status", "tap", "rx"), "storage": ("info", "dump"), "split": ("view",),
-             "aprobe": ("status", "reg", "samples", "ram", "watch")}
+             "aprobe": ("status", "reg", "samples", "ram", "watch", "codec2-tasks")}
 
 
 def changes_radio(a):
@@ -711,6 +711,15 @@ class DebugLink:
             raise DebugLinkError(f"Unexpected Codec 2 benchmark result size ({len(data)} bytes)")
         values = struct.unpack(formats[len(data)], data)
         return dict(zip(fields[:len(values)], values, strict=True))
+
+    def probe_codec2_tasks(self):
+        _, data = self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_TASKS,)))
+        record = struct.Struct("<12sII")
+        if not data or len(data) != 1 + data[0] * record.size:
+            raise DebugLinkError(f"Unexpected Codec 2 task result size ({len(data)} bytes)")
+        return [{"task": name.split(b"\0", 1)[0].decode("ascii", "replace"),
+                 "worst_us": worst, "late_us": late}
+                for name, worst, late in record.iter_unpack(data[1:])]
 
     def probe_codec2_wait(self, repeats):
         # At most 104 frames of 20 ms per repeat, plus setup and drain time.
@@ -3008,6 +3017,10 @@ def cmd_aprobe(link, a):
     elif a.op == "stop":
         link.probe_stop()
         print("probe stream stopped")
+    elif a.op == "codec2-tasks":
+        if args:
+            raise SystemExit("aprobe codec2-tasks")
+        print(json.dumps(link.probe_codec2_tasks(), indent=2))
     elif a.op == "codec2-live":
         if len(args) > 1:
             raise SystemExit("aprobe codec2-live [REPEATS]")
@@ -3764,6 +3777,18 @@ def self_test():
         result = probe.probe_codec2_wait(1)
         check(result["state"] == 3 and result[last_field] == count and len(result) == count + 1,
               f"Codec 2 result with {count} counters")
+    probe.result = bytes((2,)) + struct.pack("<12sII12sII", b"audio", 431, 2034, b"radio", 600, 3100)
+    check(probe.probe_codec2_tasks() ==
+          [{"task": "audio", "worst_us": 431, "late_us": 2034}, {"task": "radio", "worst_us": 600, "late_us": 3100}],
+          "Codec 2 task time records")
+    check(probe.payload == (AUDIO_PROBE, bytes((PROBE_CODEC2_TASKS,))), "Codec 2 task time request")
+    probe.result = probe.result[:-1]
+    try:
+        probe.probe_codec2_tasks()
+        rejected = False
+    except DebugLinkError:
+        rejected = True
+    check(rejected, "Codec 2 task time reply rejects a truncated record")
     print("rfoundry_debug self-test:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 
@@ -3955,7 +3980,7 @@ def main(argv=None):
     p.add_argument("--out", help="dump directory outside any git tree (required for dump and claim)")
     p = sub.add_parser("aprobe", help="audio probe: chip registers and PCM levels (CONFIG_BENCH_DIAG builds)")
     p.add_argument("op", choices=["status", "reg", "wreg", "start", "stop", "samples", "ram", "wram", "watch", "music",
-                                     "mod", "codec2-live"])
+                                     "mod", "codec2-live", "codec2-tasks"])
     p.add_argument("args", nargs="*")
     p.add_argument("-o", "--output", help="samples: also write the block as raw 16-bit stereo; ram: the bytes")
     p = sub.add_parser("detour", help="temporary changes the radio reverts by itself (debuglink.md 7.4)")

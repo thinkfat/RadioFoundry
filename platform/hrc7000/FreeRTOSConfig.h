@@ -78,11 +78,11 @@
 #endif
 
 #if defined(RFOUNDRY_CODEC2_BENCH) && !defined(__ASSEMBLER__)
-#include <stdbool.h>
 #define RFOUNDRY_CODEC2_TASK_TRACE 1
-void debuglink_codec2_task_switch(const void *handle, bool running);
-#define traceTASK_SWITCHED_OUT()		debuglink_codec2_task_switch(pxCurrentTCB, false)
-#define traceTASK_SWITCHED_IN()		debuglink_codec2_task_switch(pxCurrentTCB, true)
+void debuglink_codec2_switch_out(const void *handle, const char *name);
+void debuglink_codec2_switch_in(const void *handle);
+#define traceTASK_SWITCHED_OUT()		debuglink_codec2_switch_out(pxCurrentTCB, pxCurrentTCB->pcTaskName)
+#define traceTASK_SWITCHED_IN()		debuglink_codec2_switch_in(pxCurrentTCB)
 #endif
 
 #define INCLUDE_vTaskPrioritySet		1

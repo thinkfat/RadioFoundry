@@ -478,7 +478,8 @@ size_t debuglink_cmd_audio_probe(const uint8_t *req, uint16_t len, uint8_t *out,
 		return 1;
 	}
 #if defined(RFOUNDRY_CODEC2_BENCH)
-	if (req[0] == DL_PROBE_OP_CODEC2_START || req[0] == DL_PROBE_OP_CODEC2_RESULT) {
+	if (req[0] == DL_PROBE_OP_CODEC2_START || req[0] == DL_PROBE_OP_CODEC2_RESULT ||
+	    req[0] == DL_PROBE_OP_CODEC2_TASKS) {
 		if (req[0] == DL_PROBE_OP_CODEC2_START && len >= 2 && req[1] != DL_PROBE_CODEC2_TIMING &&
 		    (probing || voice_owner() != 0)) {
 			out[0] = DL_ST_BUSY;

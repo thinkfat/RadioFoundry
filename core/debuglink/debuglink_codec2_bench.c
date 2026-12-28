@@ -13,6 +13,7 @@
 #include "hal_time.h"
 #include "radio/radio.h"
 #include "radio/tx_limit.h"
+#include "ui/fmt.h"
 
 #define FRAMES (sizeof(fixture) / sizeof(fixture[0]))
 #define STACK_WORDS 1280
@@ -43,20 +44,78 @@ static uint32_t worst_frame, worst_spectrum_us, worst_harmonics_us, worst_synthe
 static uint32_t worst_off_cpu_us, max_on_cpu_us, late_on_cpu_frames;
 
 #ifdef RFOUNDRY_CODEC2_TASK_TRACE
-static volatile bool measure_switches;
-static volatile uint32_t switched_out_us, off_cpu_us;
+#define BENCH_TRACE_TASKS 12u
+#define BENCH_TASK_NAME_BYTES 12u
 
-// The scheduler calls these hooks with interrupts masked. Count only the
-// intervals when a different task was selected during a decode.
-void debuglink_codec2_task_switch(const void *handle, bool running)
+typedef struct {
+	char name[BENCH_TASK_NAME_BYTES];
+	uint32_t frame_us, late_us, worst_us;
+} bench_task_time_t;
+
+static volatile bool measure_switches;
+static volatile uint32_t switched_out_us, switched_in_us, off_cpu_us;
+static bench_task_time_t preemptors[BENCH_TRACE_TASKS];
+static unsigned preemptor_count;
+
+// The scheduler calls these hooks with interrupts masked. Sample the outgoing
+// task's name here while its control block is valid.
+void debuglink_codec2_switch_out(const void *handle, const char *name)
 {
-	if (!measure_switches || handle != task)
+	if (!measure_switches)
 		return;
 	uint32_t now = hal_micros();
-	if (running)
+	if (handle == task) {
+		switched_out_us = now;
+		return;
+	}
+	for (unsigned i = 0; i < BENCH_TRACE_TASKS; i++) {
+		bench_task_time_t *entry = &preemptors[i];
+		if (i == preemptor_count) {
+			str_copy(entry->name, sizeof entry->name, name);
+			preemptor_count++;
+		}
+		if (strncmp(entry->name, name, sizeof entry->name - 1) == 0) {
+			entry->frame_us += now - switched_in_us;
+			break;
+		}
+	}
+}
+
+void debuglink_codec2_switch_in(const void *handle)
+{
+	if (!measure_switches)
+		return;
+	uint32_t now = hal_micros();
+	if (handle == task)
 		off_cpu_us += now - switched_out_us;
 	else
-		switched_out_us = now;
+		switched_in_us = now;
+}
+
+static size_t task_result(uint8_t *out, size_t cap)
+{
+	const size_t record_size = BENCH_TASK_NAME_BYTES + 8;
+	size_t reply_size = 2 + preemptor_count * record_size;
+	if (state != BENCH_DONE && state != BENCH_FAILED) {
+		out[0] = DL_ST_BUSY;
+		return 1;
+	}
+	if (cap < reply_size) {
+		out[0] = DL_ST_BAD_ARG;
+		return 1;
+	}
+	out[0] = DL_ST_OK;
+	out[1] = (uint8_t)preemptor_count;
+	for (unsigned i = 0; i < preemptor_count; i++) {
+		const bench_task_time_t *entry = &preemptors[i];
+		uint8_t *record = out + 2 + i * record_size;
+		memcpy(record, entry->name, BENCH_TASK_NAME_BYTES);
+		for (unsigned j = 0; j < 4; j++) {
+			record[BENCH_TASK_NAME_BYTES + j] = (uint8_t)(entry->worst_us >> (8u * j));
+			record[BENCH_TASK_NAME_BYTES + 4 + j] = (uint8_t)(entry->late_us >> (8u * j));
+		}
+	}
+	return reply_size;
 }
 #endif
 
@@ -68,6 +127,8 @@ static void reset_decoder(void)
 	worst_frame = worst_spectrum_us = worst_harmonics_us = worst_synthesis_us = 0;
 #ifdef RFOUNDRY_CODEC2_TASK_TRACE
 	worst_off_cpu_us = max_on_cpu_us = late_on_cpu_frames = 0;
+	preemptor_count = 0;
+	memset(preemptors, 0, sizeof preemptors);
 #else
 	worst_off_cpu_us = max_on_cpu_us = late_on_cpu_frames = UINT32_MAX;
 #endif
@@ -79,6 +140,8 @@ static void decode_frame(const uint8_t *frame, int16_t *output)
 	uint32_t harmonics = decoder.harmonics_us;
 	uint32_t synthesis = decoder.synthesis_us;
 #ifdef RFOUNDRY_CODEC2_TASK_TRACE
+	for (unsigned i = 0; i < preemptor_count; i++)
+		preemptors[i].frame_us = 0;
 	taskENTER_CRITICAL();
 	off_cpu_us = 0;
 	measure_switches = true;
@@ -99,6 +162,13 @@ static void decode_frame(const uint8_t *frame, int16_t *output)
 	if (on_cpu_us > max_on_cpu_us)
 		max_on_cpu_us = on_cpu_us;
 	late_on_cpu_frames += on_cpu_us >= FRAME_US;
+	for (unsigned i = 0; i < preemptor_count; i++) {
+		bench_task_time_t *entry = &preemptors[i];
+		if (elapsed > max_us)
+			entry->worst_us = entry->frame_us;
+		if (elapsed >= FRAME_US)
+			entry->late_us += entry->frame_us;
+	}
 #endif
 
 	min_us = elapsed < min_us ? elapsed : min_us;
@@ -267,6 +337,17 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 			 req[2] >= 1u && req[2] <= DL_PROBE_CODEC2_MAX_REPEATS)
 			out[0] = start(req[1], req[2]);
 		return 1;
+	}
+	if (req[0] == DL_PROBE_OP_CODEC2_TASKS) {
+		out[0] = DL_ST_BAD_ARG;
+		if (len != 1)
+			return 1;
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+		return task_result(out, cap);
+#else
+		out[0] = DL_ST_UNAVAILABLE;
+		return 1;
+#endif
 	}
 	uint32_t results[21] = { 0 };
 	const size_t reply_size = 2 + sizeof results;

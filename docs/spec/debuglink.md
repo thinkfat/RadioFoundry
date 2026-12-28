@@ -699,6 +699,7 @@ semantics in the table are the HR_C6000's.
 
 | 15 CODEC2_START | mode u8 (0 decode and time, 1 play the decoded PCM, 2 decode during playback). Mode 2 takes one more u8 for the repeat count, 1–30 | none. Requires an idle radio and the RAM-only TX limit set to block |
 | 16 CODEC2_RESULT | none | state u8 (0 idle, 1 decoding, 2 playing, 3 done, 4 failed), followed by the u32 counters below |
+| 17 CODEC2_TASKS | none | count u8 (up to 12), then count records with a 12-byte NUL-padded task name and two u32 times in µs. The times cover the slowest frame and all frames at or above 20 ms, respectively. Returns busy before completion and unavailable on platforms without task-switch tracing |
 
 The result counters are valid when the benchmark finishes. They are returned in this order.
 
@@ -714,6 +715,10 @@ The result counters are valid when the benchmark finishes. They are returned in 
    without task-switch tracing. Interrupt time while the decoder is the selected task is included in decode time.
 
 Older builds return only the first two, three, or four groups.
+
+The task breakdown measures time while each named task was selected. Interrupt service during that interval
+counts toward that task. The total can be smaller than the corresponding time switched out because the records
+exclude time between switch hooks and any tasks beyond the table's capacity.
 
 The Codec 2 operations are available on an audio-probe build with `CODEC2_BENCH_FRAMES` pointing to 1–104 raw
 eight-byte Codec 2 3200 frames. The benchmark times decoding on its own task with the speaker off. A second command
