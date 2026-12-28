@@ -698,7 +698,22 @@ semantics in the table are the HR_C6000's.
 | 14 PIN_PWM | top u16 (at least 15), tone Hz u16 (0 = off), amplitude per mille u16 | carrier Hz u32 (0: not running). PWM audio on the spare output: a carrier of top + 1 counts of 72 MHz (the beep PWM timer channel), its duty a sine around 50 % rewritten each carrier period by DMA (DMA2 stream 2) from a table of whole tone periods |
 
 | 15 CODEC2_START | mode u8 (0 decode and time, 1 play the decoded PCM, 2 decode during playback). Mode 2 takes one more u8 for the repeat count, 1–30 | none. Requires an idle radio and the RAM-only TX limit set to block |
-| 16 CODEC2_RESULT | none | state u8 (0 idle, 1 decoding, 2 playing, 3 done, 4 failed), then fourteen u32 fields. Frames decoded, minimum, maximum and total decode time (µs), frames at or above 20 ms, task stack free at its deepest point (bytes), blocks handed to the speaker path, callback gaps over 30 ms, longest callback interval (µs), and total microseconds in LPC spectrum, harmonic preparation and waveform synthesis, then PCM queue underruns and producer timeouts waiting for queue space. Older builds omit the last two fields or all five fields after the longest callback interval. The counters are returned after the operation finishes |
+| 16 CODEC2_RESULT | none | state u8 (0 idle, 1 decoding, 2 playing, 3 done, 4 failed), followed by the u32 counters below |
+
+The result counters are valid when the benchmark finishes. They are returned in this order.
+
+1. Frames decoded, minimum, maximum and total decode time (µs), and frames at or above 20 ms.
+2. Task stack free at its deepest point (bytes), blocks handed to the speaker path, callback gaps over 30 ms, and
+   the longest callback interval (µs).
+3. Total time in LPC spectrum, harmonic preparation and waveform synthesis (µs).
+4. PCM queue underruns and producer timeouts waiting for queue space.
+5. The slowest frame's number (counting from one across repeats), and its elapsed time in each of the three stages
+   (µs) in the order above.
+6. Time another task ran during the slowest frame (µs), maximum decode time excluding time in other tasks (µs),
+   and frames still at or above 20 ms after subtracting that time. The three fields are 0xFFFFFFFF on platforms
+   without task-switch tracing. Interrupt time while the decoder is the selected task is included in decode time.
+
+Older builds return only the first two, three, or four groups.
 
 The Codec 2 operations are available on an audio-probe build with `CODEC2_BENCH_FRAMES` pointing to 1–104 raw
 eight-byte Codec 2 3200 frames. The benchmark times decoding on its own task with the speaker off. A second command

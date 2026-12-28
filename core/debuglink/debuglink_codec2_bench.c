@@ -37,22 +37,79 @@ static uint32_t stream_frames;
 static bool have_callback;
 static volatile uint32_t pcm_underruns;
 static uint32_t queue_timeouts;
+static uint32_t worst_frame, worst_spectrum_us, worst_harmonics_us, worst_synthesis_us;
+static uint32_t worst_off_cpu_us, max_on_cpu_us, late_on_cpu_frames;
+
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+static volatile bool measure_switches;
+static volatile uint32_t switched_out_us, off_cpu_us;
+
+// The scheduler calls these hooks with interrupts masked. Count only the
+// intervals when a different task was selected during a decode.
+void debuglink_codec2_task_switch(const void *handle, bool running)
+{
+	if (!measure_switches || handle != task)
+		return;
+	uint32_t now = hal_micros();
+	if (running)
+		off_cpu_us += now - switched_out_us;
+	else
+		switched_out_us = now;
+}
+#endif
 
 static void reset_decoder(void)
 {
 	codec2_3200_decoder_reset(&decoder);
 	frames = max_us = total_us = late_frames = 0;
 	min_us = UINT32_MAX;
+	worst_frame = worst_spectrum_us = worst_harmonics_us = worst_synthesis_us = 0;
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+	worst_off_cpu_us = max_on_cpu_us = late_on_cpu_frames = 0;
+#else
+	worst_off_cpu_us = max_on_cpu_us = late_on_cpu_frames = UINT32_MAX;
+#endif
 }
 
 static void decode_frame(const uint8_t *frame, int16_t *output)
 {
+	uint32_t spectrum = decoder.spectrum_us;
+	uint32_t harmonics = decoder.harmonics_us;
+	uint32_t synthesis = decoder.synthesis_us;
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+	taskENTER_CRITICAL();
+	off_cpu_us = 0;
+	measure_switches = true;
+#endif
 	uint32_t start = hal_micros();
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+	taskEXIT_CRITICAL();
+#endif
 	codec2_3200_decode(&decoder, frame, output);
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+	taskENTER_CRITICAL();
+	measure_switches = false;
+#endif
 	uint32_t elapsed = hal_micros() - start;
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+	taskEXIT_CRITICAL();
+	uint32_t on_cpu_us = elapsed - off_cpu_us;
+	if (on_cpu_us > max_on_cpu_us)
+		max_on_cpu_us = on_cpu_us;
+	late_on_cpu_frames += on_cpu_us >= FRAME_US;
+#endif
 
 	min_us = elapsed < min_us ? elapsed : min_us;
-	max_us = elapsed > max_us ? elapsed : max_us;
+	if (elapsed > max_us) {
+		max_us = elapsed;
+		worst_frame = frames + 1;
+		worst_spectrum_us = decoder.spectrum_us - spectrum;
+		worst_harmonics_us = decoder.harmonics_us - harmonics;
+		worst_synthesis_us = decoder.synthesis_us - synthesis;
+#ifdef RFOUNDRY_CODEC2_TASK_TRACE
+		worst_off_cpu_us = off_cpu_us;
+#endif
+	}
 	total_us += elapsed;
 	late_frames += elapsed >= FRAME_US;
 	frames++;
@@ -209,14 +266,15 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 			out[0] = start(req[1], req[2]);
 		return 1;
 	}
-	if (len != 1 || cap < 58) {
+	uint32_t results[21] = { 0 };
+	const size_t reply_size = 2 + sizeof results;
+	if (len != 1 || cap < reply_size) {
 		out[0] = DL_ST_BAD_ARG;
 		return 1;
 	}
 	out[0] = DL_ST_OK;
 	uint8_t snapshot = state;
 	out[1] = snapshot;
-	uint32_t results[14] = { 0 };
 	if (snapshot == BENCH_DONE || snapshot == BENCH_FAILED) {
 		results[0] = frames;
 		results[1] = min_us;
@@ -232,12 +290,19 @@ size_t debuglink_codec2_bench(const uint8_t *req, size_t len, uint8_t *out, size
 		results[11] = decoder.synthesis_us;
 		results[12] = pcm_underruns;
 		results[13] = queue_timeouts;
+		results[14] = worst_frame;
+		results[15] = worst_spectrum_us;
+		results[16] = worst_harmonics_us;
+		results[17] = worst_synthesis_us;
+		results[18] = worst_off_cpu_us;
+		results[19] = max_on_cpu_us;
+		results[20] = late_on_cpu_frames;
 	}
 	for (unsigned i = 0; i < sizeof results / sizeof results[0]; i++) {
 		for (unsigned j = 0; j < 4; j++) {
 			out[2 + 4 * i + j] = (uint8_t)(results[i] >> (8u * j));
 		}
 	}
-	return 58;
+	return reply_size;
 }
 #endif

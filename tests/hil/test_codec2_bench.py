@@ -33,5 +33,13 @@ def test_codec2_live_playback(radio):
     assert result["state"] == 3, result
     assert result["frames"] >= repeats and result["frames"] % repeats == 0, result
     assert result["played_frames"] == result["frames"], result
+    if "worst_frame" in result:
+        assert 1 <= result["worst_frame"] <= result["frames"], result
+        assert sum(result[key] for key in ("worst_spectrum_us", "worst_harmonics_us",
+                                          "worst_synthesis_us")) <= result["max_us"], result
+        if result["worst_off_cpu_us"] != 0xFFFFFFFF:
+            assert 0 < result["max_on_cpu_us"] <= result["max_us"], result
+            assert result["max_us"] - result["worst_off_cpu_us"] <= result["max_on_cpu_us"], result
+            assert result["late_on_cpu_frames"] <= result["late_frames"], result
     for counter in ("late_frames", "callback_gaps", "pcm_underruns", "queue_timeouts"):
         assert result[counter] == 0, result

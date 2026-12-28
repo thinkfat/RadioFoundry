@@ -77,6 +77,14 @@
 #define traceTASK_DELETE(tcb)			task_stack_deleted(tcb)
 #endif
 
+#if defined(RFOUNDRY_CODEC2_BENCH) && !defined(__ASSEMBLER__)
+#include <stdbool.h>
+#define RFOUNDRY_CODEC2_TASK_TRACE 1
+void debuglink_codec2_task_switch(const void *handle, bool running);
+#define traceTASK_SWITCHED_OUT()		debuglink_codec2_task_switch(pxCurrentTCB, false)
+#define traceTASK_SWITCHED_IN()		debuglink_codec2_task_switch(pxCurrentTCB, true)
+#endif
+
 #define INCLUDE_vTaskPrioritySet		1
 #define INCLUDE_uxTaskPriorityGet		1
 #define INCLUDE_vTaskDelete			1

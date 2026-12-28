@@ -704,8 +704,9 @@ class DebugLink:
         _, data = self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_RESULT,)))
         fields = ("state", "frames", "min_us", "max_us", "total_us", "late_frames", "stack_free",
                   "played_frames", "callback_gaps", "max_callback_us", "spectrum_us", "harmonics_us", "synthesis_us",
-                  "pcm_underruns", "queue_timeouts")
-        formats = {37: "<B9I", 49: "<B12I", 57: "<B14I"}
+                  "pcm_underruns", "queue_timeouts", "worst_frame", "worst_spectrum_us", "worst_harmonics_us",
+                  "worst_synthesis_us", "worst_off_cpu_us", "max_on_cpu_us", "late_on_cpu_frames")
+        formats = {37: "<B9I", 49: "<B12I", 57: "<B14I", 85: "<B21I"}
         if len(data) not in formats:
             raise DebugLinkError(f"Unexpected Codec 2 benchmark result size ({len(data)} bytes)")
         values = struct.unpack(formats[len(data)], data)
@@ -3757,7 +3758,8 @@ def self_test():
     probe.probe_codec2_live(10)
     check(probe.payload == (AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_LIVE, 10))),
           "Codec 2 live request includes the repeat count")
-    for count, last_field in ((9, "max_callback_us"), (12, "synthesis_us"), (14, "queue_timeouts")):
+    for count, last_field in ((9, "max_callback_us"), (12, "synthesis_us"), (14, "queue_timeouts"),
+                              (21, "late_on_cpu_frames")):
         probe.result = struct.pack(f"<B{count}I", 3, *range(1, count + 1))
         result = probe.probe_codec2_wait(1)
         check(result["state"] == 3 and result[last_field] == count and len(result) == count + 1,
