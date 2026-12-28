@@ -282,7 +282,9 @@ static void encode_loopback(void)
 		uint32_t pipeline = hal_micros() - start;
 		if (pipeline > max_pipeline_us)
 			max_pipeline_us = pipeline;
-		vTaskDelay(1);
+		// The offline encoder can keep the idle watchdog task out for
+		// many frames if it only yields for one tick.
+		vTaskDelay(pdMS_TO_TICKS(AUDIO_BLOCK_MS));
 	}
 	prepared_frames = PCM_FRAMES;
 }
