@@ -203,3 +203,21 @@ time switched out.
 Roaming and squelch accounted for zero attributed time in the late frames. The view immediately after
 the run showed dual watch active. The radio's idle state alone does not establish that the receiver
 stayed on a fixed channel during these tests.
+
+## Fixed-channel comparison
+
+Two paced passes on build `8fb6c4d0` used the same fixture, 250 ms DebugLink status polling, and TX block.
+The first pass used the existing dual-watch pair. For the second, dual watch was stopped on its selected FM
+channel, and the scan view confirmed it stayed off. The pair and selected side were restored afterward.
+
+| Measurement | Dual watch | Fixed channel |
+|---|---:|---:|
+| Longest elapsed decode | 22.878 ms | 12.424 ms |
+| Time switched out during the longest decode | 14.637 ms | 4.414 ms |
+| Time attributed to scan during the longest decode | 9.132 ms | 0.017 ms |
+| Maximum decode time with the decoder task selected | 8.522 ms | 8.359 ms |
+| Frames at or above 20 ms | 4 | 0 |
+| Frames still at or above 20 ms after subtracting time switched out | 0 | 0 |
+
+Both passes delivered all 1,560 blocks with zero callback gaps over 30 ms, queue underruns, or producer
+timeouts. The fixed-channel decoder met the 20 ms deadline throughout the fixture.
