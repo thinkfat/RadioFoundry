@@ -93,3 +93,22 @@ All 1,560 PCM blocks reached the speaker path. The longest speaker callback inte
 were no callback gaps over 30 ms, underruns in either queue, or producer timeouts. Task switches accounted
 for every 20 ms overrun in these runs. The remaining decode time includes interrupt service while the decoder
 task was selected. These runs used the benchmark task's low priority and an idle FM receiver.
+
+## Benchmark priority
+
+Build `0e581d27` raised the benchmark task from priority 1 to 2, above housekeeping and below the radio
+and audio tasks. The same fixture ran with TX blocked on the same idle FM channel.
+
+| Measurement | Speaker off | Paced playback |
+|---|---:|---:|
+| Frames decoded | 104 | 1,560 |
+| Longest elapsed decode | 20.122 ms | 21.592 ms |
+| Time switched out during the longest decode | 12.788 ms | 13.581 ms |
+| Maximum time with the decoder task selected | 7.693 ms | 8.264 ms |
+| Frames with elapsed time at or above 20 ms | 1 | 81 |
+| Frames still at or above 20 ms after subtracting time switched out | 0 | 0 |
+
+All 1,560 PCM blocks reached the speaker path. The longest interval between callbacks was 20.128 ms, with
+zero callback gaps over 30 ms, underruns in either queue, or producer timeouts. Compared with the preceding
+priority-1 trial, the worst elapsed decode during playback fell from 25.871 ms to 21.592 ms, and the number
+of elapsed decodes at or above 20 ms fell from 94 to 81. Every remaining overrun involved preemption.
