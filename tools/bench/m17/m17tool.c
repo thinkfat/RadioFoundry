@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 The RadioFoundry Authors
 // An M17 call as a signal, from the firmware's own sources (core/m17 and the soft modem's transmit filter): Codec 2
-// 3200 frames in, a WAV file out for another M17 receiver. Nothing is transmitted.
+// 3200 frames in, a signal file out for another M17 receiver. Nothing is transmitted.
 //
-//   m17tool SRC DST CAN FRAMES.c2 OUT.wav [--iq] [--invert]
+//   m17tool SRC DST CAN FRAMES.c2 OUT [--iq] [--invert]
 //
-// SRC, DST: callsigns (DST may be @ALL). FRAMES.c2: raw 8-byte frames, 20 ms each. OUT.wav: 48 kHz, 16 bit; one channel
-// with the frequency deviation (5000 counts a kHz: +3 is 12,000), or with --iq two, I and Q, of the carrier at
+// SRC, DST: callsigns (DST may be @ALL). FRAMES.c2: raw 8-byte frames, 20 ms each. OUT, 48,000 samples a second, by
+// its name: .cf32 (I and Q as 32-bit floats) or .cu8 (as unsigned bytes, 127.5 is 0), both without a header; else WAV,
+// 16 bit, one channel with the frequency deviation (5000 counts a kHz: +3 is 12,000), or with --iq two, I and Q, of the carrier at
 // 0 Hz. --invert swaps the deviation's sign. Half a second of silence (an unmodulated carrier) goes before and after.
 #include <math.h>
 #include <stdio.h>
@@ -25,6 +26,7 @@
 static FILE *out;
 static uint32_t frames_out;
 static bool iq, invert;
+static enum { WAV, CF32, CU8 } format;
 static double phase;
 
 static void put16(uint32_t v)
@@ -44,6 +46,8 @@ static void header(void)
 	uint16_t ch = iq ? 2 : 1;
 	uint32_t bytes = frames_out * ch * 2;
 
+	if (format != WAV)
+		return;
 	fwrite("RIFF", 1, 4, out);
 	put32(36 + bytes);
 	fwrite("WAVEfmt ", 1, 8, out);
@@ -58,14 +62,28 @@ static void header(void)
 	put32(bytes);
 }
 
+#define LEVEL	0.6	// the carrier's, of full scale
+
+static void put_iq(double v)
+{
+	float f = (float)v;		// little-endian, as every host this runs on
+
+	if (format == CF32)
+		fwrite(&f, sizeof f, 1, out);
+	else if (format == CU8)
+		fputc((int)lround(127.5 + 127.5 * v), out);
+	else
+		put16((uint32_t)(int32_t)lround(32767 * v));
+}
+
 static void sample(int v)
 {
 	if (invert)
 		v = -v;
 	if (iq) {
 		phase += 2 * M_PI * v * 1000.0 / COUNTS_PER_KHZ / RATE;
-		put16((uint32_t)(int32_t)lround(20000 * cos(phase)));
-		put16((uint32_t)(int32_t)lround(20000 * sin(phase)));
+		put_iq(LEVEL * cos(phase));
+		put_iq(LEVEL * sin(phase));
 	} else {
 		put16((uint32_t)v);
 	}
@@ -96,9 +114,13 @@ int main(int argc, char **argv)
 		invert |= !strcmp(argv[i], "--invert");
 	}
 	if (argc < 6) {
-		fprintf(stderr, "usage: m17tool SRC DST CAN FRAMES.c2 OUT.wav [--iq] [--invert]\n");
+		fprintf(stderr, "usage: m17tool SRC DST CAN FRAMES.c2 OUT(.wav|.cf32|.cu8) [--iq] [--invert]\n");
 		return 2;
 	}
+	const char *ext = strrchr(argv[5], '.');
+
+	format = ext && !strcmp(ext, ".cf32") ? CF32 : ext && !strcmp(ext, ".cu8") ? CU8 : WAV;
+	iq |= format != WAV;
 	can = (unsigned)atoi(argv[3]);
 	if (!m17_addr_encode(argv[1], l.src) || m17_addr_kind(l.src) != M17_ADDR_CALLSIGN || !m17_addr_encode(argv[2], l.dst) ||
 	    can > 15) {
