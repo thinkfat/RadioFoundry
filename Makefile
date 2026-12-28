@@ -196,12 +196,13 @@ ifeq ($(CONFIG_YSF),y)
 CORE_DIRS += core/ysf
 endif
 ifeq ($(CONFIG_M17),y)
-CORE_DIRS += core/m17
+CORE_DIRS += core/m17 $(if $(CODEC2_BENCH_FRAMES),,core/codec2)
 endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
 endif
-ifeq ($(CONFIG_IMBE),y)
+# The voice path on the PCM stream, with either codec
+ifneq ($(filter y,$(CONFIG_IMBE) $(CONFIG_M17)),)
 CORE_DIRS += core/imbe
 endif
 ifeq ($(CONFIG_POSITION),y)
@@ -237,7 +238,8 @@ endif
 APP_DIRS := $(CORE_DIRS) $(PLATFORM_DIRS) $(BOARD_DIRS)
 # Sorted: the link order steers LTO's code, and $(wildcard)'s order depends on the make (gotchas 13.10)
 APP_SRC := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.c)))
-ifneq ($(CODEC2_BENCH_FRAMES),)
+# Codec 2 uses the MBE core's DSP, which is globbed with the MBE core only
+ifneq ($(CODEC2_BENCH_FRAMES)$(filter y,$(CONFIG_M17)),)
 CODEC2_DSP := core/mbe/mbe_dsp.c core/mbe/mbe_tab.c
 APP_SRC += $(filter-out $(APP_SRC),$(CODEC2_DSP))
 endif
@@ -274,10 +276,6 @@ ifneq ($(CONFIG_MBE2400),y)
 APP_SRC := $(filter-out core/mbe/mbe2400%.c,$(APP_SRC))
 else ifneq ($(CONFIG_AIR),y)
 APP_SRC += core/fec/golay.c
-endif
-# M17 without an air-framed mode (CONFIG_AIR brings all of core/fec)
-ifeq ($(CONFIG_M17)$(filter y,$(CONFIG_AIR)),y)
-APP_SRC += $(filter-out $(APP_SRC),core/fec/conv.c core/fec/golay.c)
 endif
 # The fast codeplug protocol (core/cps is globbed with CPS_OPENFW): only with its own switch
 ifneq ($(CONFIG_CPS_FAST),y)

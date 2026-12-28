@@ -25,6 +25,9 @@ _Static_assert(P25_VOICE_FRAMES <= IMBE_VOICE_PRIME_MAX, "one LDU primes the voi
 #if CONFIG_YSF && !defined(HAL_VOCODER_LEND_BYTES)
 #include "ysf/ysf_engine.h"
 #endif
+#if CONFIG_M17 && !defined(HAL_VOCODER_LEND_BYTES)
+#include "radio/radio_m17_mem.h"
+#endif
 #if CONFIG_P25_TRUNK
 #include "hal_time.h"
 #include "p25/p25_follow.h"
@@ -156,6 +159,9 @@ static union {
 #endif
 #if RADIO_AIR_VW_OWN
 	radio_air_vw_mem_t vw;
+#endif
+#if CONFIG_M17
+	radio_m17_mem_t m17;
 #endif
 } own_mem __attribute__((aligned(8)));
 #endif

@@ -19,6 +19,9 @@
  * producer / single consumer and call boundaries are counters each side only reads from the other, as in
  * core/dmr/ambe/ambeVoice.c. No RTOS call. imbeVoiceEnd takes the memory away: the provider's calls must have ended.
  *
+ * Another codec with 20 ms frames of up to IMBE_BYTES can take the full-rate one's place (imbeVoiceBeginCodec: M17's
+ * Codec 2, core/codec2/codec2_voice.h). Queues, playback, beeps and microphone are the same then.
+ *
  * Memory is the caller's (imbe_voice_mem_t): it may be lent by something idle meanwhile (hal_vocoder_t.lend).
  */
 #ifndef RFOUNDRY_IMBE_VOICE_H
@@ -48,12 +51,29 @@ typedef struct {
 	uint8_t imbe[IMBE_BYTES];
 } imbe_voice_tx_entry_t;
 
+// The queues, whatever the codec
+typedef struct {
+	imbe_voice_entry_t q[IMBE_VOICE_QUEUE];
+	imbe_voice_tx_entry_t tq[IMBE_VOICE_TX_QUEUE];
+} imbe_voice_queues_t;
+
+// The codec, on memory its user has given it. dec_init, dec, enc_init and enc run in the audio callback
+typedef struct {
+	uint8_t bytes;			// a frame's, IMBE_BYTES at most
+	const uint8_t *silence;		// a frame of silence, as enc gives it
+	void (*dec_init)(void);
+	// errs as IMBE_ERRS: a frame not to be trusted, or IMBE_ERRS_LOST, is concealed. Returns such frames in a row, 0
+	// for a good one
+	int (*dec)(const uint8_t *frame, uint8_t errs, int16_t *pcm);
+	void (*enc_init)(void);
+	void (*enc)(const int16_t *pcm, uint8_t *frame);
+} voice_codec_t;
+
 // Everything the voice path needs while its mode runs: the queues, and the decoder's and the encoder's kept and scratch
 // memory. A radio transmits or receives, so the two share the prediction state and the scratch; only the estimator's
 // history is the encoder's own
 typedef struct {
-	imbe_voice_entry_t q[IMBE_VOICE_QUEUE];
-	imbe_voice_tx_entry_t tq[IMBE_VOICE_TX_QUEUE];
+	imbe_voice_queues_t qs;
 	mbe_est_state_t est;
 	imbe_dec_state_t st;
 	mbe_params_t pr;
@@ -92,7 +112,13 @@ void imbeVoiceInit(const hal_audio_t *audio);
 // (imbeVoiceStart). prime: frames queued before a call plays, 1..IMBE_VOICE_PRIME_MAX;
 // tx_depth: encoded frames held for the engine at most, 1..IMBE_VOICE_TX_QUEUE
 void imbeVoiceBegin(imbe_voice_mem_t *mem, uint8_t prime, uint8_t tx_depth);
+// The same with another codec
+void imbeVoiceBeginCodec(const voice_codec_t *codec, imbe_voice_queues_t *queues, uint8_t prime, uint8_t tx_depth);
 void imbeVoiceStart(void);
+// After imbeVoiceBegin: a transmission's first frame is handed out once this many are queued (0, the default: at once).
+// For a mode with little on air ahead of its voice: the engine sends silence meanwhile, all of it before the speech,
+// where an encoder just in time would have silence sent between its first frames
+void imbeVoiceTxHold(uint8_t frames);
 // Radio task, every tick while it runs: starts the audio stream once a call is heard, or at once where the stream is
 // slow to start (hal_audio_t.slow_start: the start is retried until the provider takes it)
 void imbeVoicePoll(void);
@@ -125,10 +151,10 @@ imbe_voice_mic_gate_t imbeVoiceMicGate(void);	// the gate set, for the host test
 // Provider's task. A call that plays begins; its next frame, errs what the FEC corrected (IMBE_ERRS): frames with no
 // call open begin one; it ended
 void imbeVoiceRxStart(void);
-void imbeVoiceRxFrame(const uint8_t imbe[IMBE_BYTES], uint8_t errs);
+void imbeVoiceRxFrame(const uint8_t *frame, uint8_t errs);
 void imbeVoiceRxEnd(void);
 // The encoder's next frame, false when none is ready
-bool imbeVoiceTxNext(uint8_t imbe[IMBE_BYTES]);
+bool imbeVoiceTxNext(uint8_t *frame);
 void imbeVoiceGetStats(imbe_voice_stats_t *out);
 void imbeVoiceResetStats(void);
 

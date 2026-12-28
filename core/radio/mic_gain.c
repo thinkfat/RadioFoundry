@@ -6,7 +6,7 @@
 #if CONFIG_DMR
 #include "dmr/ambe/ambeVoice.h"
 #endif
-#if CONFIG_IMBE
+#if VOICE_PCM_BUILT
 #include "imbe/imbeVoice.h"
 #endif
 
@@ -25,7 +25,7 @@ void radio_set_mic_gain(uint8_t step)
 #if CONFIG_DMR
 	ambeVoiceSetMicGainQ8(radio_mic_pcm_q8());
 #endif
-#if CONFIG_IMBE
+#if VOICE_PCM_BUILT
 	imbeVoiceSetMicGainQ8(radio_mic_pcm_q8());
 #endif
 }

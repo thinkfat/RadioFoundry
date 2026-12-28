@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The full-rate voice path on the board (radio_imbe.h)
 #include "config.h"
-#if CONFIG_IMBE	// the whole file
+#if VOICE_PCM_BUILT	// the whole file
 #include <stddef.h>
 #include "board.h"
 #include "hal_traits.h"
@@ -73,4 +73,4 @@ void radio_imbe_tx(bool on, uint16_t reserve_ms)
 	}
 	imbeVoiceTx(on);
 }
-#endif	// CONFIG_IMBE
+#endif	// VOICE_PCM_BUILT

@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // Full-rate voice: engine frames <-> full-rate decoder <-> PCM blocks (imbeVoice.h)
 #include "config.h"
-#if CONFIG_IMBE	// the whole file
+#if VOICE_PCM_BUILT	// the whole file
 #include "imbeVoice.h"
 #include "dsp/miclimit.h"
 
@@ -22,9 +22,8 @@
 static const hal_audio_t *aud;
 static bool streaming;			// radio task only
 static uint8_t prime, tx_depth;		// frames queued before a call plays, and held for the engine (imbeVoiceBegin)
-static imbe_voice_mem_t *mem;		// set before the stream starts, cleared after it stops
-static imbe_mem_t dec;			// the decoder's pointers into mem
-static imbe_enc_mem_t enc;		// the encoder's: the decoder's prediction state and scratch, its own history
+static const voice_codec_t *codec;	// set with mem
+static imbe_voice_queues_t *mem;		// set before the stream starts, cleared after it stops
 
 // Queue: producer the provider's task (head), consumer the audio callback (tail)
 static uint8_t rx_head, rx_tail;
@@ -35,6 +34,7 @@ static uint8_t rx_seq, rx_end_seq;
 // (head), its consumer the provider's task (tail). Frames of an earlier transmission are dropped by their count
 static uint8_t tx_gen;
 static uint8_t tx_head, tx_tail;
+static uint8_t tx_hold, tx_held;	// imbeVoiceTxHold; the transmission that has passed it (provider's task)
 static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// imbeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
 
 // Audio callback state
@@ -65,7 +65,7 @@ void imbeVoiceRxStart(void)
 	STORE(rx_seq, n != 0 ? n : 1);	// 0: no call yet (imbeVoicePoll)
 }
 
-void imbeVoiceRxFrame(const uint8_t imbe[IMBE_BYTES], uint8_t errs)
+void imbeVoiceRxFrame(const uint8_t *frame, uint8_t errs)
 {
 	if (LOAD(mem) == NULL) {
 		return;
@@ -90,7 +90,7 @@ void imbeVoiceRxFrame(const uint8_t imbe[IMBE_BYTES], uint8_t errs)
 	imbe_voice_entry_t *e = &mem->q[h & (IMBE_VOICE_QUEUE - 1)];
 	e->seq = rx_seq;
 	e->errs = errs;
-	memcpy(e->imbe, imbe, IMBE_BYTES);
+	memcpy(e->imbe, frame, codec->bytes);
 	STORE(rx_head, (uint8_t)(h + 1));
 }
 
@@ -101,7 +101,7 @@ void imbeVoiceRxEnd(void)
 
 // The encoder's next frame (false: none ready; the engine waits while the air can spare it, then sends silence and
 // counts it as filler)
-bool imbeVoiceTxNext(uint8_t imbe[IMBE_BYTES])
+bool imbeVoiceTxNext(uint8_t *frame)
 {
 	if (LOAD(mem) == NULL) {
 		return false;
@@ -111,11 +111,12 @@ bool imbeVoiceTxNext(uint8_t imbe[IMBE_BYTES])
 	while (t != h && mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].gen != g) {
 		t++;	// left over from an earlier transmission
 	}
-	if (t == h) {
+	if (t == h || (tx_held != g && (uint8_t)(h - t) < tx_hold)) {
 		STORE(tx_tail, t);
 		return false;
 	}
-	memcpy(imbe, mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].imbe, IMBE_BYTES);
+	tx_held = g;
+	memcpy(frame, mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].imbe, codec->bytes);
 	STORE(tx_tail, (uint8_t)(t + 1));
 	stats.tx_frames++;
 	return true;
@@ -150,7 +151,7 @@ static void rx_block(int16_t *spk)
 		cb_lead = 0;
 		cb_call_frames = 0;
 		stats.rx_peak = 0;
-		imbe_dec_init(&dec);
+		codec->dec_init();
 	}
 	// Drop entries of earlier calls
 	uint8_t t = rx_tail, h = LOAD(rx_head);
@@ -194,11 +195,11 @@ static void rx_block(int16_t *spk)
 		stats.rx_underruns++;
 		stats.rx_underrun_at = cb_call_frames;
 		stats.rx_concealed++;
-		imbe_dec_frame(&dec, imbe_silence, IMBE_ERRS_LOST, spk);
+		codec->dec(codec->silence, IMBE_ERRS_LOST, spk);
 		return;
 	}
 	const imbe_voice_entry_t *e = &mem->q[t & (IMBE_VOICE_QUEUE - 1)];
-	int run = imbe_dec_frame(&dec, e->imbe, e->errs, spk);
+	int run = codec->dec(e->imbe, e->errs, spk);
 	STORE(rx_tail, (uint8_t)(t + 1));
 	if (run != 0) {
 		stats.rx_concealed++;
@@ -247,7 +248,7 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		uint8_t drop[IMBE_BYTES];
 
 		cb_skip--;
-		imbe_enc_frame(&enc, scaled, drop);
+		codec->enc(scaled, drop);
 		stats.tx_encoded++;
 		stats.tx_skipped++;
 		return;
@@ -256,16 +257,16 @@ static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 		// The engine is not taking frames (not started yet, or ending): the encoder still runs, to keep its history
 		uint8_t drop[IMBE_BYTES];
 
-		imbe_enc_frame(&enc, scaled, drop);
+		codec->enc(scaled, drop);
 		stats.tx_encoded++;
 		stats.tx_dropped++;
 		return;
 	}
 	imbe_voice_tx_entry_t *e = &mem->tq[h & (IMBE_VOICE_TX_QUEUE - 1)];
 	e->gen = g;
-	imbe_enc_frame(&enc, scaled, e->imbe);
+	codec->enc(scaled, e->imbe);
 	stats.tx_encoded++;
-	if (memcmp(e->imbe, imbe_silence, IMBE_BYTES) == 0) {
+	if (memcmp(e->imbe, codec->silence, codec->bytes) == 0) {
 		stats.tx_silent++;
 	}
 	STORE(tx_head, (uint8_t)(h + 1));
@@ -288,7 +289,7 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			stats.tx_mic_muted = 0;
 			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 			stats.tx_mic_low_q8 = cb_limit.low_q8;
-			imbe_enc_init(&enc);
+			codec->enc_init();
 			cb_primed = cb_playing = false;
 			if (!cb_mixing) {
 				speaker(false);
@@ -307,7 +308,7 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		if ((cb_tx_gen & 1u) != 0) {
 			// The encoder used the decoder's prediction state: a call still coming in starts from none
 			cb_tx_gen = g;
-			imbe_dec_init(&dec);
+			codec->dec_init();
 		}
 		rx_block(spk);
 		// the voice's gain before the beeps are mixed in
@@ -341,7 +342,7 @@ void imbeVoiceInit(const hal_audio_t *audio)
 	aud = audio;
 }
 
-void imbeVoiceBegin(imbe_voice_mem_t *m, uint8_t frames, uint8_t tx_frames)
+void imbeVoiceBeginCodec(const voice_codec_t *c, imbe_voice_queues_t *m, uint8_t frames, uint8_t tx_frames)
 {
 	// The stream is stopped (imbeVoiceEnd) and the engine not started: nothing else touches this state now
 	prime = frames < 1 ? 1 : frames > IMBE_VOICE_PRIME_MAX ? IMBE_VOICE_PRIME_MAX : frames;
@@ -350,22 +351,41 @@ void imbeVoiceBegin(imbe_voice_mem_t *m, uint8_t frames, uint8_t tx_frames)
 	rx_seq = rx_end_seq = 0;
 	tx_head = tx_tail = 0;
 	tx_gen = cb_tx_gen = 0;
+	tx_hold = tx_held = 0;
 	tx_skip = cb_skip = 0;
 	cb_seq = 0;
 	cb_live = cb_primed = cb_playing = cb_speaker = cb_mixing = false;
+	codec = c;
+	codec->dec_init();
+	STORE(mem, m);
+}
+
+#if CONFIG_IMBE
+// The full-rate codec, on an imbe_voice_mem_t
+static imbe_mem_t dec;			// the decoder's pointers into it
+static imbe_enc_mem_t enc;		// the encoder's: the decoder's prediction state and scratch, its own history
+
+static void full_dec_init(void) { imbe_dec_init(&dec); }
+static int full_dec(const uint8_t *f, uint8_t errs, int16_t *pcm) { return imbe_dec_frame(&dec, f, errs, pcm); }
+static void full_enc_init(void) { imbe_enc_init(&enc); }
+static void full_enc(const int16_t *pcm, uint8_t *f) { imbe_enc_frame(&enc, pcm, f); }
+static const voice_codec_t full_rate = { IMBE_BYTES, imbe_silence, full_dec_init, full_dec, full_enc_init, full_enc };
+
+void imbeVoiceBegin(imbe_voice_mem_t *m, uint8_t frames, uint8_t tx_frames)
+{
 	dec.s = &m->st;
 	dec.p = &m->pr;
 	dec.mbe.s = &m->ms;
 	dec.mbe.prev = &m->prev;
 	dec.mbe.cur = &m->cur;
 	dec.mbe.buf = m->buf;
-	imbe_dec_init(&dec);
 	enc.s = &m->st.q;
 	enc.est = &m->est;
 	enc.p = &m->pr;
 	enc.buf = m->buf;
-	STORE(mem, m);
+	imbeVoiceBeginCodec(&full_rate, &m->qs, frames, tx_frames);
 }
+#endif
 
 void imbeVoiceStart(void)
 {
@@ -374,6 +394,11 @@ void imbeVoiceStart(void)
 	if (!streaming && aud != NULL && LOAD(mem) != NULL && (LOAD(rx_seq) != 0 || aud->slow_start)) {
 		stream_start();
 	}
+}
+
+void imbeVoiceTxHold(uint8_t frames)
+{
+	tx_hold = frames < tx_depth ? frames : tx_depth;
 }
 
 void imbeVoicePoll(void)
@@ -415,7 +440,7 @@ void imbeVoiceEnd(void)
 		}
 	}
 	streaming = false;
-	STORE(mem, (imbe_voice_mem_t *)NULL);
+	STORE(mem, (imbe_voice_queues_t *)NULL);
 }
 
 bool imbeVoiceStreaming(void)
@@ -453,4 +478,4 @@ void imbeVoiceResetStats(void)
 	memset(&stats, 0, sizeof(stats));
 }
 
-#endif	// CONFIG_IMBE
+#endif	// VOICE_PCM_BUILT

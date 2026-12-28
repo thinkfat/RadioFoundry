@@ -11,7 +11,7 @@
 #include "config.h"
 #include "hal_audio.h"
 
-#if CONFIG_IMBE
+#if VOICE_PCM_BUILT
 void radio_imbe_pcm_init(const hal_audio_t *audio);	// at start: imbeVoiceInit on it, or on the modem's stream
 bool radio_imbe_pcm_modem(void);			// the stream is the modem's
 // Before imbeVoiceBegin: the block (HAL_DMR_PCM_WORDS) the modem's stream runs in, in the starting mode's memory

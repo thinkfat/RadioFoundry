@@ -44,14 +44,14 @@
 #include "radio/sigtone.h"
 #include "radio/vibe.h"	// vibe_t (vibe_play only with CONFIG_VIBRATE)
 #include "radio/tx_limit.h"	// the test TX limit (radio-features.md 3.1)
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 #include "air/air_session.h"	// air_tx_state_t
 #endif
 #if CONFIG_P25
 #include "radio/radio_p25.h"	// P25 conventional (docs/spec/p25.md 7)
 #endif
-#if CONFIG_IMBE
-#include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW)
+#if VOICE_PCM_BUILT
+#include "imbe/imbeVoice.h"	// full-rate voice (P25, YSF's VW), and M17's
 #include "radio/radio_imbe.h"
 #endif
 #if AUDIO_MUX_BUILT
@@ -144,11 +144,21 @@ static inline bool ysf_ok(void)
 #endif
 }
 
-// An air-framed mode this build runs (P25, NXDN, YSF): the radio core runs it with the board in its digital mode
+// M17 on this board: built, and the air interface receives or transmits it
+static inline bool m17_ok(void)
+{
+#if CONFIG_M17
+	return radio_m17_fits();
+#else
+	return false;
+#endif
+}
+
+// An air-framed mode this build runs (P25, NXDN, YSF, M17): the radio core runs it with the board in its digital mode
 static inline bool air_mode(uint8_t mode)
 {
 	return (CONFIG_P25 && mode == RADIO_MODE_P25) || (CONFIG_NXDN && mode == RADIO_MODE_NXDN) ||
-	       (CONFIG_YSF && mode == RADIO_MODE_YSF);
+	       (CONFIG_YSF && mode == RADIO_MODE_YSF) || (CONFIG_M17 && mode == RADIO_MODE_M17);
 }
 // What a scan stop hears of an air mode's call (air_heard)
 enum { AIR_HEARD_NONE, AIR_HEARD_PENDING, AIR_HEARD_PLAYED, AIR_HEARD_OTHER };
@@ -260,7 +270,7 @@ static inline bool voice_streaming(void)
 #if CONFIG_DMR
 	on = ambeVoiceStreaming();
 #endif
-#if CONFIG_IMBE
+#if VOICE_PCM_BUILT
 	on = on || imbeVoiceStreaming();
 #endif
 	return on;
@@ -492,6 +502,11 @@ bool radio_view_wakes(const radio_view_t *v)
 #if CONFIG_YSF
 		if (v->ch.mode == RADIO_MODE_YSF) {
 			return (v->ysf.flags & RADIO_YSF_PLAYED) != 0;
+		}
+#endif
+#if CONFIG_M17
+		if (v->ch.mode == RADIO_MODE_M17) {
+			return (v->m17.flags & RADIO_M17_PLAYED) != 0;
 		}
 #endif
 #if CONFIG_APRS_RX
@@ -832,7 +847,7 @@ static bool parked(const channel_t *ch)
 	if (ch->kind == CODEPLUG_KIND_DMR_AES)
 		return ch->mode != RADIO_MODE_DMR;
 	return ch->kind != CODEPLUG_KIND_DMR_TRUNK && ch->mode != RADIO_MODE_P25 && ch->mode != RADIO_MODE_NXDN &&
-	       ch->mode != RADIO_MODE_YSF;
+	       ch->mode != RADIO_MODE_YSF && ch->mode != RADIO_MODE_M17;
 }
 
 // Channel number from the codeplug as the radio runs it: the mode module of its kind takes it
@@ -893,6 +908,14 @@ static void outputs(radio_sm_t *sm)
 		green = true;
 		digital_rx = true;
 		open = radio_air_voice_modem();	// the modem's voice reaches the speaker through the board's path
+	}
+#endif
+#if CONFIG_M17
+	if (sm->view.ch.mode == RADIO_MODE_M17 && !tx && sm->view.state == RS_RX &&
+	    (sm->view.m17.flags & RADIO_M17_PLAYED) != 0) {
+		green = true;
+		digital_rx = true;
+		open = radio_imbe_pcm_modem();	// the modem's PCM stream reaches the speaker through the board's path
 	}
 #endif
 #if CONFIG_DMR
@@ -1850,7 +1873,8 @@ static uint8_t tx_check(const radio_sm_t *sm)
 		return TXDENY_RX_ONLY;
 	}
 	if (ch->mode == RADIO_MODE_DMR ? !CONFIG_DMR : ch->mode == RADIO_MODE_P25 ? !CONFIG_P25 :
-	    ch->mode == RADIO_MODE_NXDN ? !CONFIG_NXDN : ch->mode == RADIO_MODE_YSF ? !CONFIG_YSF : !CONFIG_FM) {
+	    ch->mode == RADIO_MODE_NXDN ? !CONFIG_NXDN : ch->mode == RADIO_MODE_YSF ? !CONFIG_YSF :
+	    ch->mode == RADIO_MODE_M17 ? !CONFIG_M17 : !CONFIG_FM) {
 		return TXDENY_MODE;
 	}
 	if (!trunk && !board_in_band(ch->tx_hz, true)) {
@@ -7222,7 +7246,7 @@ static uint32_t p25_own_id(const radio_sm_t *sm)
 
 #endif
 
-#if CONFIG_AIR
+#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
 // The stored channel an air mode runs on, 0 in the VFO: its tag gives the parameters (radio_p25_params, radio_nxdn.c)
 static uint16_t air_number(const radio_sm_t *sm)
 {
@@ -7248,6 +7272,11 @@ static bool nxdn_now(const radio_sm_t *sm)
 		return false;
 	}
 #endif
+#if CONFIG_M17
+	if (radio_m17_running()) {
+		return false;
+	}
+#endif
 	return radio_nxdn_running() || sm->view.ch.mode == RADIO_MODE_NXDN;
 }
 #endif
@@ -7266,13 +7295,32 @@ static bool ysf_now(const radio_sm_t *sm)
 		return false;
 	}
 #endif
+#if CONFIG_M17
+	if (radio_m17_running()) {
+		return false;
+	}
+#endif
 	return radio_ysf_running() || sm->view.ch.mode == RADIO_MODE_YSF;
+}
+#endif
+
+#if CONFIG_M17
+// M17 is the mode whose engine runs, or the channel's when none runs
+static bool air_running(void);
+static bool m17_now(const radio_sm_t *sm)
+{
+	return radio_m17_running() || (!air_running() && sm->view.ch.mode == RADIO_MODE_M17);
 }
 #endif
 
 static const radio_air_ops_t *air_ops(const radio_sm_t *sm)
 {
 	(void)sm;
+#if CONFIG_M17
+	if (m17_now(sm)) {
+		return &radio_m17_air;
+	}
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		return &radio_ysf_air;
@@ -7287,8 +7335,10 @@ static const radio_air_ops_t *air_ops(const radio_sm_t *sm)
 	return &radio_p25_air;
 #elif CONFIG_NXDN
 	return &radio_nxdn_air;
-#else
+#elif CONFIG_YSF
 	return &radio_ysf_air;
+#else
+	return &radio_m17_air;
 #endif
 }
 
@@ -7304,12 +7354,20 @@ static bool air_running(void)
 #if CONFIG_YSF
 	on = on || radio_ysf_running();
 #endif
+#if CONFIG_M17
+	on = on || radio_m17_running();
+#endif
 	return on;
 }
 
 // The engine's view into the radio view. True when it changed
 static bool air_poll(radio_sm_t *sm)
 {
+#if CONFIG_M17
+	if (m17_now(sm)) {
+		return radio_m17_poll(&sm->view.m17);
+	}
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		return radio_ysf_poll(&sm->view.ysf);
@@ -7330,6 +7388,11 @@ static bool air_poll(radio_sm_t *sm)
 // A call on the channel (our NAC or RAN): it shows as a reception, whether or not it plays
 static bool air_rx(const radio_sm_t *sm)
 {
+#if CONFIG_M17
+	if (m17_now(sm)) {
+		return (sm->view.m17.flags & RADIO_M17_RX) != 0;
+	}
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		return (sm->view.ysf.flags & RADIO_YSF_RX) != 0;
@@ -7354,6 +7417,13 @@ static bool air_rx(const radio_sm_t *sm)
 static uint8_t air_heard(const radio_sm_t *sm)
 {
 	bool rx = false, played = false, pending = false;
+#if CONFIG_M17
+	if (m17_now(sm)) {
+		// The access number and the kind of data are known when the call begins: nothing waits
+		rx = (sm->view.m17.flags & RADIO_M17_RX) != 0;
+		played = (sm->view.m17.flags & RADIO_M17_PLAYED) != 0;
+	} else
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		const radio_ysf_view_t *v = &sm->view.ysf;
@@ -7394,6 +7464,13 @@ static void air_begin(radio_sm_t *sm, uint32_t now_ms)
 		sm->air_retry_ms = 0;
 		return;		// the receiver is on another channel's frequency
 	}
+#if CONFIG_M17
+	if (sm->view.ch.mode == RADIO_MODE_M17) {
+		ok = radio_m17_begin();
+		fits = radio_m17_fits();
+		radio_m17_poll(&sm->view.m17);
+	} else
+#endif
 #if CONFIG_YSF
 	if (sm->view.ch.mode == RADIO_MODE_YSF) {
 		ok = radio_ysf_begin(&sm->view.ch, air_number(sm));
@@ -7447,6 +7524,9 @@ static void air_stop(radio_sm_t *sm)
 #if CONFIG_YSF
 	radio_ysf_end();
 #endif
+#if CONFIG_M17
+	radio_m17_end();
+#endif
 	if (sm->air_keyed) {
 		sm->air_keyed = false;
 		board.radio->tx_off();
@@ -7467,6 +7547,10 @@ static void air_stop(radio_sm_t *sm)
 #if CONFIG_YSF
 	sm->view.ysf.flags &= (uint8_t)~(RADIO_YSF_ON | RADIO_YSF_RX | RADIO_YSF_PLAYED);
 	sm->view.ysf.tx = AIR_TX_IDLE;
+#endif
+#if CONFIG_M17
+	sm->view.m17.flags &= (uint8_t)~(RADIO_M17_ON | RADIO_M17_RX | RADIO_M17_PLAYED);
+	sm->view.m17.tx = AIR_TX_IDLE;
 #endif
 }
 
@@ -7522,9 +7606,15 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
 	changed(sm);
 }
 
-// The settings sent while it transmitted (RREQ_P25_SET, RREQ_NXDN_SET, RREQ_YSF_SET): the engine takes them now
+// The settings sent while it transmitted (RREQ_P25_SET, RREQ_NXDN_SET, RREQ_YSF_SET, RREQ_M17_SET): the engine takes them now
 static void air_apply(radio_sm_t *sm)
 {
+#if CONFIG_M17
+	if (m17_now(sm)) {
+		radio_m17_apply();
+		return;
+	}
+#endif
 #if CONFIG_YSF
 	if (ysf_now(sm)) {
 		radio_ysf_apply(&sm->view.ch, air_number(sm));
@@ -7812,6 +7902,12 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
 	}
 	if (sm->view.ch.mode == RADIO_MODE_YSF && (sm->view.ysf.flags & RADIO_YSF_NO_CALL) != 0) {
 		deny(sm, TXDENY_NO_CALLSIGN);	// no callsign set for YSF (docs/spec/ysf.md 5.2)
+		return;
+	}
+#endif
+#if CONFIG_M17
+	if (sm->view.ch.mode == RADIO_MODE_M17 && (sm->view.m17.flags & RADIO_M17_NO_CALL) != 0) {
+		deny(sm, TXDENY_NO_CALLSIGN);	// (docs/spec/m17.md 9)
 		return;
 	}
 #endif
@@ -8585,7 +8681,8 @@ static void restore_vfo(radio_sm_t *sm, const settings_t *st, uint8_t idx)
 		v.mode == RADIO_MODE_FM && (CONFIG_VFO && CONFIG_FM) ? RADIO_MODE_FM :
 		v.mode == RADIO_MODE_P25 && p25_ok() ? RADIO_MODE_P25 :
 		v.mode == RADIO_MODE_NXDN && nxdn_ok() ? RADIO_MODE_NXDN :
-		v.mode == RADIO_MODE_YSF && ysf_ok() ? RADIO_MODE_YSF : VFO_MODE_DEFAULT;
+		v.mode == RADIO_MODE_YSF && ysf_ok() ? RADIO_MODE_YSF :
+		v.mode == RADIO_MODE_M17 && m17_ok() ? RADIO_MODE_M17 : VFO_MODE_DEFAULT;
 	if (sm->vfo_ch.mode != v.mode) {
 		sm->view.vfo_drop = (uint8_t)(v.mode + 1u);	// the debug link's vfo_drop: why the VFO came back changed
 	}
@@ -9188,6 +9285,9 @@ static void detour_mark(radio_sm_t *sm, uint32_t backstop_ms, uint32_t now_ms)
 #if CONFIG_YSF
 	radio_ysf_settings(&h->ysf);
 #endif
+#if CONFIG_M17
+	radio_m17_settings(&h->m17);
+#endif
 	uint16_t count = d->count;
 	memset(d, 0, sizeof(*d));
 	d->count = count;
@@ -9264,6 +9364,9 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 #if CONFIG_YSF
 	radio_ysf_set_settings(&h->ysf);
 #endif
+#if CONFIG_M17
+	radio_m17_set_settings(&h->m17);
+#endif
 	if ((st->vfo && VFO_AVAILABLE) || !sm->have_channels) {
 		if (VFO_AVAILABLE) {
 			enter_vfo(sm, now_ms);
@@ -9290,6 +9393,10 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 		radio_ysf_apply(&sm->view.ch, air_number(sm));
 	}
 	radio_ysf_poll(&sm->view.ysf);
+#endif
+#if CONFIG_M17
+	radio_m17_apply();
+	radio_m17_poll(&sm->view.m17);
 #endif
 	persist(sm, now_ms);
 	settings_stats_t ss;
@@ -9381,7 +9488,7 @@ static const hal_audio_t *pcm_audio(void)
 }
 #endif
 
-#if CONFIG_BEEP && (CONFIG_DMR || CONFIG_IMBE)
+#if CONFIG_BEEP && (CONFIG_DMR || VOICE_PCM_BUILT)
 // The board's audio path drops the speaker audio while the radio transmits (hal_audio_t.speaker_blocked, live for
 // every DMR and air transmission). After BEEP_ECHO_BLOCKS mic blocks of a transmission with it dropped in a row, what
 // the speaker played before is out of the mic too, so neither voice path's mic gate holds. Until then (an air mode's
@@ -9425,8 +9532,8 @@ static bool dmr_mic_gate(bool tx_start)
 }
 #endif
 
-#if CONFIG_IMBE && CONFIG_BEEP
-// The mic gate of the full-rate voice path (imbeVoiceSetMicGate: P25 and YSF VW): a beep's echo, unless the speaker
+#if VOICE_PCM_BUILT && CONFIG_BEEP
+// The mic gate of the full-rate voice path (imbeVoiceSetMicGate: P25, YSF VW and M17): a beep's echo, unless the speaker
 // has been dropped on air long enough. Audio task
 static bool imbe_mic_gate(bool tx_start)
 {
@@ -9556,13 +9663,16 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_YSF
 	radio_ysf_init();
 #endif
+#if CONFIG_M17
+	radio_m17_init();
+#endif
 #if CONFIG_P25
 	radio_p25_init(pcm_audio());	// starts the full-rate voice path too, on the modem's PCM stream where the board has none
-#elif CONFIG_IMBE
+#elif VOICE_PCM_BUILT
 	radio_imbe_pcm_init(pcm_audio());
 	imbeVoiceSetSpkGainQ8(radio_voice_gain_q8());
 #endif
-#if CONFIG_IMBE
+#if VOICE_PCM_BUILT
 #if CONFIG_BEEP
 	imbeVoiceSetMixer(beep_mix);
 	imbeVoiceSetMicGate(imbe_mic_gate);
@@ -10159,6 +10269,8 @@ static bool mode_allowed(const radio_sm_t *sm, int32_t mode)
 		return nxdn_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	case RADIO_MODE_YSF:
 		return ysf_ok() && !radio_listen_band(sm->view.ch.rx_hz);
+	case RADIO_MODE_M17:
+		return m17_ok() && !radio_listen_band(sm->view.ch.rx_hz);
 	default:
 		return false;
 	}
@@ -10326,6 +10438,16 @@ static void nxdn_set_request(radio_sm_t *sm, uint32_t now_ms)
 		air_begin(sm, now_ms);		// not running at the old rate: perhaps at the new one
 	}
 	radio_nxdn_poll(&sm->view.nxdn);	// the settings in the view now, running or not
+	changed(sm);
+}
+#endif
+
+#if CONFIG_M17
+// The same for M17 (callsign, destination, access numbers)
+static void m17_set_request(radio_sm_t *sm)
+{
+	radio_m17_apply();
+	radio_m17_poll(&sm->view.m17);
 	changed(sm);
 }
 #endif
@@ -10573,6 +10695,9 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
 #endif
 #if CONFIG_NXDN
 	case RREQ_NXDN_SET: nxdn_set_request(sm, now_ms); break;
+#endif
+#if CONFIG_M17
+	case RREQ_M17_SET: m17_set_request(sm); break;
 #endif
 #if CONFIG_YSF
 	case RREQ_YSF_SET: ysf_set_request(sm, now_ms); break;

@@ -132,6 +132,8 @@ source = ["core/ysf", "core/air", "core/fec", "core/mbe", "core/imbe", "core/rad
 [feature.m17]
 switch = "M17"
 spec = "docs/spec/m17.md"
+source = ["core/m17", "core/codec2", "core/imbe", "core/air", "core/fec", "core/radio/radio_m17.c", "core/radio/radio_m17.h",
+          "core/radio/radio_m17_mem.h"]
 
 [feature.mbe2400]
 spec = "docs/spec/mbe-2400.md"

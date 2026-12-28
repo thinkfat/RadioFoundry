@@ -3,7 +3,7 @@
 // What NXDN and YSF share on the radio core's side (radio_air.h): the DMR side's voice path, the engine's memory and
 // its counters
 #include "config.h"
-#if CONFIG_NXDN || CONFIG_YSF	// the whole file
+#if CONFIG_NXDN || CONFIG_YSF || CONFIG_M17	// the whole file
 #include <stdint.h>
 #include "board.h"
 #include "radio/radio_air.h"
@@ -101,4 +101,4 @@ void radio_air_count(radio_air_counts_t *total, radio_air_counts_t *base, uint32
 	base->tx_syms = a->tx_syms;
 	base->tx_failed = a->tx_failed;
 }
-#endif	// CONFIG_NXDN || CONFIG_YSF
+#endif	// CONFIG_NXDN || CONFIG_YSF || CONFIG_M17

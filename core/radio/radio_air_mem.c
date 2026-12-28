@@ -2,7 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 // The memory the NXDN and YSF engines run in (radio_air.h)
 #include "config.h"
-#if CONFIG_NXDN || CONFIG_YSF	// the whole file
+#if CONFIG_NXDN || CONFIG_YSF || CONFIG_M17	// the whole file
 #include "board.h"
 #include "radio/radio_air.h"
 #if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
@@ -20,6 +20,9 @@ void *radio_air_engine_mem(size_t *len)
 #if CONFIG_YSF
 #include "ysf/ysf_engine.h"
 #endif
+#if CONFIG_M17
+#include "radio/radio_m17_mem.h"
+#endif
 
 // One block for whichever of them runs, 8-aligned as their users check (a uint64_t member is 4-aligned on some
 // cores: C-SKY's ABI, where the engines then refused the block)
@@ -33,6 +36,9 @@ typedef union {
 #if RADIO_AIR_VW_OWN
 	radio_air_vw_mem_t vw;
 #endif
+#if CONFIG_M17
+	radio_m17_mem_t m17;
+#endif
 	uint64_t u64;
 } engine_mem_t;
 static engine_mem_t mem __attribute__((aligned(8)));
@@ -44,4 +50,4 @@ void *radio_air_engine_mem(size_t *len)
 	return &mem;
 }
 #endif
-#endif	// CONFIG_NXDN || CONFIG_YSF
+#endif	// CONFIG_NXDN || CONFIG_YSF || CONFIG_M17

@@ -203,6 +203,15 @@ codec2Test: codec2Test.c codec2EncodeReference.c $(CODEC2) $(CORE)/mbe/mbe_dsp.c
 codec2TestReference: codec2Test.c $(CODEC2) $(CODEC2_HEADERS)
 	$(CC) $(CFLAGS) -Wshadow -Wdouble-promotion -DCODEC2_3200_REFERENCE -o $@ $(filter %.c,$^) -lm
 
+# Codec 2 on the voice path
+TESTS   += codec2VoiceTest
+C2VOICE := $(CORE)/codec2/codec2_voice.c $(CODEC2) $(CORE)/imbe/imbeVoice.c $(CORE)/mbe/mbe_dsp.c $(CORE)/mbe/mbe_tab.c
+codec2VoiceTest: codec2VoiceTest.c $(C2VOICE) $(CORE)/codec2/codec2_voice.h $(CODEC2_HEADERS) $(CORE)/imbe/imbeVoice.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -o $@ codec2VoiceTest.c $(C2VOICE) -lm
+
+# M17 without its engine, which needs the air session
+M17LAYERS := $(filter-out %/m17_engine.c,$(wildcard $(CORE)/m17/*.c))
+
 # M17 frames (core/m17). The test includes m17_frame.c, for its tables
 TESTS   += m17Test
 m17Test: m17Test.c $(wildcard $(CORE)/m17/*) $(CORE)/air/air_syms.h $(CORE)/fec/conv.c $(CORE)/fec/golay.c
@@ -212,11 +221,11 @@ m17AddrTest: m17AddrTest.c $(CORE)/m17/m17_addr.c $(CORE)/m17/m17_addr.h $(CORE)
 	$(CC) $(CFLAGS) -Wshadow -o $@ m17AddrTest.c $(CORE)/m17/m17_addr.c
 TESTS   += m17CallTest
 m17CallTest: m17CallTest.c $(wildcard $(CORE)/m17/*) $(CORE)/air/air_syms.h $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(CORE)/fec/conv.c $(CORE)/fec/golay.c
-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17CallTest.c $(wildcard $(CORE)/m17/*.c) $(CORE)/air/air_framer.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17CallTest.c $(M17LAYERS) $(CORE)/air/air_framer.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c
 
 # M17 calls as samples: the soft modem both ways around a modeled channel
 TESTS   += m17AirTest
-M17_AIR := $(wildcard $(CORE)/m17/*.c) $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c
+M17_AIR := $(M17LAYERS) $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c
 m17AirTest: m17AirTest.c $(M17_AIR) $(wildcard $(CORE)/m17/*.h) $(CORE)/air/air_softmodem.h $(CORE)/air/air_syms.h $(CORE)/air/air_framer.h $(CORE)/dsp/fxp.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -o $@ m17AirTest.c $(M17_AIR) -lm
 
@@ -366,6 +375,7 @@ run: $(TESTS)
 	./flatfillTest
 	./fxpTest
 	./codec2Test
+	./codec2VoiceTest
 	./codec2TestReference
 	./m17Test
 	./m17AddrTest
@@ -544,17 +554,29 @@ radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 -o $@ $(RCP25NX) -lm
 
-# Every air mode together (P25, NXDN, YSF), no lending vocoder: dual watch between YSF and each other mode, DMR
+# M17 (CONFIG_M17) as the only air mode: calls both ways with a second M17 engine, Codec 2 on both sides
+TESTS   += radioCoreTestM17
+M17CORE := $(CORE)/radio/radio_m17.c $(wildcard $(CORE)/m17/*.c) $(CORE)/codec2/codec2_voice.c $(CODEC2)
+RCM17   := $(RCORE) $(M17CORE) $(CORE)/radio/radio_air_mem.c $(CORE)/radio/radio_air_voice.c $(CORE)/radio/voice_play.c \
+           $(CORE)/air/air_voice.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/imbe/imbeVoice.c \
+           $(CORE)/radio/radio_imbe.c $(CORE)/mbe/mbe_dsp.c $(CORE)/mbe/mbe_tab.c $(CORE)/hostlink/build_info.c
+radioCoreTestM17: $(RCM17) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+                  $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/m17/*.h) $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/codec2/*.h) \
+                  $(CORE)/imbe/imbeVoice.h
+	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+		-DCONFIG_M17=1 -DCONFIG_AIR_RAW=1 -o $@ $(RCM17) -lm
+
+# Every air mode together (P25, NXDN, YSF, M17), no lending vocoder: dual watch between YSF and each other mode, DMR
 # included, and the air modes with DMR. With the detour, whose return covers the YSF settings too
 TESTS   += radioCoreTestAir
 RCAIR   := $(RCP25NX) $(CORE)/radio/radio_ysf.c $(CORE)/ysf/ysf_engine.c $(YSF) $(CORE)/air/air_softmodem.c \
            $(CORE)/debuglink/debuglink_view_ysf.c
-radioCoreTestAir: $(RCAIR) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+radioCoreTestAir: $(RCAIR) $(M17CORE) $(wildcard $(CORE)/m17/*.h) $(wildcard $(CORE)/codec2/*.h) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
                   $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/nxdn/*.h) $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/ysf/*.h) \
                   $(wildcard $(CORE)/air/*.h) $(wildcard $(CORE)/dmr/ambe/*.h)
 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
 		-DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DCONFIG_YSF=1 -DCONFIG_AIR_RAW=1 -DCONFIG_RADIO_DETOUR=1 \
-		-o $@ $(RCAIR) -lm
+		-DCONFIG_M17=1 -o $@ $(RCAIR) $(M17CORE) -lm
 # The same with a modem that plays the voice itself (play hooks): an NXDN and a YSF call's frames go to it, and the
 # board's speaker path opens for the call
 TESTS   += radioCoreTestAirModemVoice
@@ -766,7 +788,7 @@ boardBandTest: boardBandTest.c $(ROOT)/hal/board.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ boardBandTest.c
 
 run: run-core
-run-core: radioCoreTest radioTaskTest radioTaskTestModes radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest tapStreamTest radioCoreTestAir radioCoreTestAirModemVoice \
+run-core: radioCoreTest radioTaskTest radioTaskTestModes radioCoreTestNoVfoDmr radioCoreTestModemVoice radioCoreTestNoAm radioCoreTestP25 radioCoreTestP25NoCodec radioCoreTestP25T radioCoreTestP25T2 radioCoreTestP25T2Lend radioCoreTestNxdn radioCoreTestNxdnModemVoice radioCoreTestP25Nxdn radioCoreTestM17 radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest inputTest switchFollowTest aprsRadioTest quadratureTest serialmicTest anytoneMicTest btAtTest miclevelTest resampleTest tapStreamTest radioCoreTestAir radioCoreTestAirModemVoice \
           adcPcmTest sampleTapTest lineTapTest lineTonesTest rx2LinkTest rx2DmrTest dlMemTest keyassignTest volumePotTest volumePotTestTuned powerSwitchTest powerOffTest powerOffTestButton startUpTest boardBandTest batteryTest afskTonegenTest imageStampTest imageStampTestKept bt01Test btDevTest radioCoreTestYsfAprs
 	./aprsRadioTest
 	./afskTonegenTest
@@ -781,6 +803,7 @@ run-core: radioCoreTest radioTaskTest radioTaskTestModes radioCoreTestNoVfoDmr r
 	./radioCoreTestNxdnModemVoice
 	./radioCoreTestP25Nxdn
 	./radioCoreTestAir
+	./radioCoreTestM17
 	./radioCoreTestAirModemVoice
 	./radioCoreTestYsfAprs
 	./radioCoreTestP25T

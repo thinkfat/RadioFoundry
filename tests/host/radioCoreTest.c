@@ -217,6 +217,9 @@ static struct {
 	bool feed;		// run() hands the callback a 20 ms microphone block, as a driver does (off: no blocks)
 	audio_block_cb_t cb;
 	void *ctx;
+	void (*mic)(int16_t *pcm, unsigned k);	// what the microphone hears in block k (NULL: silence)
+	unsigned mic_at;
+	int peak;		// the loudest speaker sample
 } aud;
 static uint8_t a_fails;			// starts refused from now on
 static void (*a_start_hook)(void);	// called once, at the next start
@@ -567,7 +570,7 @@ static bool air_queue(uint8_t i, const air_tx_chunk_t *c)
 }
 static void air_end(uint8_t i) { if (fair[i].qn != 0) fair[i].q[fair[i].qn - 1].flags |= AIR_TX_LAST; }
 static void air_abort(uint8_t i) { fair[i].qn = 0; fair[i].on = false; fair[i].aborts++; air_ev(&fair[i], AIR_EV_TX_DONE, NULL); }
-#if CONFIG_P25	// its only caller's guard
+#if CONFIG_P25 || CONFIG_M17	// its callers' guard
 // The provider's path stopped taking samples (hal_baseband_t.tx_failed): it ends the transmission with a failed done
 static void air_path_fail(uint8_t i)
 {
@@ -2294,9 +2297,13 @@ static void run(uint32_t ms)
 #endif
 		}
 		if (aud.feed && aud.started && aud.cb != NULL && now % 20 == 0) {
-			static const int16_t mic[AUDIO_BLOCK_SAMPLES];
+			int16_t mic[AUDIO_BLOCK_SAMPLES] = { 0 };
 			int16_t spk[AUDIO_BLOCK_SAMPLES];
+			if (aud.mic != NULL)
+				aud.mic(mic, aud.mic_at++);
 			aud.cb(mic, spk, aud.ctx);
+			for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+				aud.peak = abs(spk[i]) > aud.peak ? abs(spk[i]) : aud.peak;
 		}
 		if (now % RADIO_TICK_MS == 0) {
 			radio_sm_tick(&sm, now);
@@ -5073,6 +5080,13 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 {
 	radio_nxdn_set_settings(s);
 	req(RREQ_NXDN_SET, 0);
+}
+#endif
+#if CONFIG_M17
+void radio_req_m17_settings(const radio_m17_settings_t *s)
+{
+	radio_m17_set_settings(s);
+	req(RREQ_M17_SET, 0);
 }
 #endif
 #if CONFIG_YSF
@@ -12568,6 +12582,306 @@ static void test_nxdn(void)
 
 #endif
 
+#if CONFIG_M17
+// ---- M17 in the radio core (docs/spec/m17.md 9): the far radio is an M17 engine on the other fake provider, and the
+// voice is Codec 2's on both sides ----
+#include "imbe/imbeVoice.h"
+#include "m17/m17_addr.h"
+#include "radio/radio_m17_mem.h"
+#include "radio/mic_gain.h"
+#include "dsp/miclimit.h"
+
+#define M17_FAR_MAX	400
+static m17_engine_t mfar;
+static bool mfar_running;
+static struct {
+	uint8_t v[M17_FAR_MAX][M17_VOICE_BYTES];	// voice heard
+	uint16_t n, starts, ends, lost;
+	m17_call_t call;
+	uint16_t sent;
+} mheard;
+
+// A buzz whose pitch and level move from block to block: every coded frame differs
+static void m17_mic(int16_t pcm[AUDIO_BLOCK_SAMPLES], unsigned k)
+{
+	int period = 50 + (int)(k % 37);
+
+	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+		pcm[i] = (int16_t)((4000 + 100 * (int)(k % 23)) * (i % period - period / 2) / (period / 2));
+}
+
+static void mf_start(const m17_call_t *c, void *ctx) { (void)ctx; mheard.starts++; mheard.call = *c; }
+static void mf_end(void *ctx) { (void)ctx; mheard.ends++; }
+static void mf_voice(const uint8_t *data, void *ctx)
+{
+	(void)ctx;
+	if (data == NULL) {
+		mheard.lost++;
+	} else if (mheard.n + 2 <= M17_FAR_MAX) {
+		memcpy(mheard.v[mheard.n], data, 2 * M17_VOICE_BYTES);
+		mheard.n += 2;
+	}
+}
+static bool mf_tx(uint8_t v[M17_VOICE_BYTES], void *ctx)
+{
+	static codec2_3200_encoder_t enc;
+	int16_t pcm[AUDIO_BLOCK_SAMPLES];
+
+	(void)ctx;
+	if (mheard.sent == 0)
+		codec2_3200_encoder_reset(&enc);
+	m17_mic(pcm, mheard.sent++);
+	codec2_3200_encode(&enc, pcm, v);
+	return true;
+}
+static const m17_engine_hooks_t mfar_hooks = { mf_start, NULL, mf_voice, mf_end, mf_tx };
+
+static void mfar_step(void)
+{
+	if (mfar_running && m17_engine_tx_state(&mfar) == AIR_TX_DONE)
+		m17_engine_tx_clear(&mfar);
+}
+
+static void mfar_begin(const char *dst, uint8_t can, uint16_t type)
+{
+	m17_engine_cfg_t c = { .tx.type = (uint16_t)(type | can << M17_TYPE_CAN_POS), .rx_can = M17_CAN_ANY, .silence = codec2_silence };
+
+	CHECK(m17_addr_encode("N1ABC", c.tx.src) && m17_addr_encode(dst, c.tx.dst));
+	if (mfar_running)
+		m17_engine_end(&mfar);
+	memset(&mheard, 0, sizeof mheard);
+	mfar_running = m17_engine_begin(&mfar, &fake_air1, &c, &mfar_hooks, NULL);
+	CHECK(mfar_running);
+}
+
+static void mfar_call(const char *dst, uint8_t can, uint16_t type)
+{
+	mfar_begin(dst, can, type);
+	CHECK(m17_engine_tx_prepare(&mfar) && m17_engine_tx_go(&mfar));
+}
+
+static void m17_set(const char *call, const char *dst, uint8_t can)
+{
+	radio_m17_settings_t s = { .rx_can = can, .tx_can = can == RADIO_M17_CAN_ANY ? 0 : can };
+
+	strcpy(s.callsign, call);
+	strcpy(s.dst, dst);
+	radio_req_m17_settings(&s);
+}
+
+static void m17_start(void)
+{
+	setup_codeplug();
+	add(3, "Simplex", 446100000, RADIO_MODE_FM, false, 2);
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	aud.feed = true;
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	run(100);
+	CHECK(sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+}
+
+static void test_m17_tx(void)
+{
+	const radio_m17_view_t *v = &sm.view.m17;
+	radio_m17_stats_t s0, s1;
+	static codec2_3200_encoder_t enc;
+	char text[M17_ADDR_TEXT];
+	unsigned same = 0, head = 0;
+	miclimit_t lim;
+	int keyed0;
+
+	m17_start();
+	// Without a callsign, or with a destination that is none, nothing keys
+	m17_set("", "", 0);
+	run(50);
+	keyed0 = hw.tx_calls;
+	CHECK((v->flags & RADIO_M17_NO_CALL) && !strcmp(v->talk, "@ALL"));
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_CALLSIGN && hw.tx_calls == keyed0);
+	req(RREQ_PTT, 0);
+	m17_set("@ALL", "", 0);
+	run(50);
+	CHECK(v->flags & RADIO_M17_NO_CALL);		// (an address, but no source)
+	m17_set("N0CALL", "N1?BC", 0);
+	run(50);
+	CHECK((v->flags & (RADIO_M17_NO_CALL | RADIO_M17_NO_DST)) == RADIO_M17_NO_DST);
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(sm.view.state == RS_TX_DENIED && hw.tx_calls == keyed0);
+	req(RREQ_PTT, 0);
+
+	// Two seconds: what the far radio hears is what the encoder makes of the microphone, from the first block on
+	m17_set("N0CALL", "N1ABC", 7);
+	run(1000);		// (the refusal's beep ends)
+	mfar_begin("@ALL", 0, M17_TYPE_VOICE_CLEAR);
+	radio_m17_stats(&s0);
+	aud.mic = m17_mic;
+	aud.mic_at = 0;
+	CHECK(!aud.started);
+	req(RREQ_PTT, 1);
+	run(2000);
+	CHECK(sm.view.state == RS_TX && hw.keyed && v->tx == AIR_TX_ON && aud.started);
+	CHECK(mheard.starts == 1 && mheard.ends == 0 && !mheard.call.late && m17_type_can(mheard.call.lsf.type) == 7);
+	CHECK(m17_addr_decode(mheard.call.lsf.src, text) && !strcmp(text, "N0CALL"));
+	CHECK(m17_addr_decode(mheard.call.lsf.dst, text) && !strcmp(text, "N1ABC"));
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && !hw.keyed && v->tx == AIR_TX_IDLE && mheard.ends == 1 && mheard.lost == 0);
+	// The preamble and link setup frame are 80 ms of air, less than the provider wants queued: a few frames of silence
+	// come first. The microphone follows whole, from its first block
+	codec2_3200_encoder_reset(&enc);
+	miclimit_reset(&lim, radio_mic_pcm_q8());
+	while (head < mheard.n && !memcmp(mheard.v[head], codec2_silence, M17_VOICE_BYTES))
+		head++;
+	for (unsigned k = head; k < mheard.n; k++) {
+		int16_t pcm[AUDIO_BLOCK_SAMPLES];
+		uint8_t f[M17_VOICE_BYTES];
+
+		m17_mic(pcm, k - head);
+		miclimit_block(&lim, radio_mic_pcm_q8(), pcm, pcm, AUDIO_BLOCK_SAMPLES);
+		codec2_3200_encode(&enc, pcm, f);
+		if (memcmp(f, mheard.v[k], sizeof f))
+			break;
+		same++;
+	}
+	radio_m17_stats(&s1);
+	printf("m17 tx: %u voice frames heard, %u silent first, then %u as encoded, %u filled in, %u underruns\n", mheard.n, head,
+	       same, (unsigned)(s1.air.tx_filler - s0.air.tx_filler), (unsigned)fair[0].underruns);
+	CHECK(head <= 6 && s1.air.tx_filler - s0.air.tx_filler == head && same >= 90 && mheard.n - head - same <= 2);
+	CHECK(fair[0].underruns == 0 && fair[0].keyed_violations == 0 && s1.air.tx_calls == s0.air.tx_calls + 1);
+
+	// Another over, at once
+	mheard.n = mheard.starts = 0;
+	req(RREQ_PTT, 1);
+	run(500);
+	req(RREQ_PTT, 0);
+	run(600);
+	CHECK(sm.view.state == RS_IDLE && mheard.starts == 1 && mheard.n >= 14 && mheard.lost == 0);
+
+	// The path fails: off, and no call left open
+	req(RREQ_PTT, 1);
+	run(300);
+	air_path_fail(0);
+	run(100);
+	CHECK(!hw.keyed && v->tx == AIR_TX_IDLE && radio_m17_running());
+	req(RREQ_PTT, 0);
+	run(100);
+	aud.mic = NULL;
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(100);
+	aud.feed = false;
+}
+
+static void test_m17_rx(void)
+{
+	const radio_m17_view_t *v = &sm.view.m17;
+	imbe_voice_stats_t a, b;
+
+	m17_start();
+	m17_set("N0CALL", "", 3);
+	aud.peak = 0;
+	run(300);
+	CHECK(sm.view.state == RS_IDLE && !(v->flags & RADIO_M17_RX));
+
+	imbeVoiceGetStats(&a);
+	mfar_call("@ALL", 3, M17_TYPE_VOICE_CLEAR);
+	run(1500);
+	CHECK(sm.view.state == RS_RX && (v->flags & RADIO_M17_PLAYED) && hw.led[LED_GREEN] && !(v->flags & RADIO_M17_LATE));
+	CHECK(!strcmp(v->src, "N1ABC") && !strcmp(v->dst, "@ALL") && v->can == 3);
+	m17_engine_tx_stop(&mfar);
+	run(800);
+	imbeVoiceGetStats(&b);
+	printf("m17 rx: %u voice frames in, %u played, %u concealed, peak %d\n", (unsigned)(b.rx_in - a.rx_in),
+	       (unsigned)(b.rx_frames - a.rx_frames), (unsigned)(b.rx_concealed - a.rx_concealed), aud.peak);
+	CHECK(b.rx_in - a.rx_in >= 64 && b.rx_frames - a.rx_frames == b.rx_in - a.rx_in && b.rx_concealed == a.rx_concealed);
+	CHECK(aud.peak > 1000 && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
+	CHECK(!(v->flags & (RADIO_M17_RX | RADIO_M17_PLAYED)) && !strcmp(v->src, "N1ABC"));	// the last call stays
+
+	// Another access number: shown, not played, until ours is changed to it
+	imbeVoiceGetStats(&a);
+	mfar_call("N0CALL", 4, M17_TYPE_VOICE_CLEAR);
+	run(600);
+	imbeVoiceGetStats(&b);
+	CHECK((v->flags & (RADIO_M17_RX | RADIO_M17_PLAYED)) == RADIO_M17_RX && v->can == 4 && b.rx_in == a.rx_in);
+	m17_set("N0CALL", "", RADIO_M17_CAN_ANY);
+	run(400);
+	imbeVoiceGetStats(&b);
+	CHECK((v->flags & RADIO_M17_PLAYED) && b.rx_in > a.rx_in);
+
+	// The far radio is gone in mid-call: it ends here all the same
+	m17_engine_end(&mfar);
+	mfar_running = false;
+	run(1500);
+	CHECK(sm.view.state == RS_IDLE && !(v->flags & RADIO_M17_RX));
+
+	// PTT while a call is heard: ours goes out, theirs ends here
+	mfar_call("@ALL", 3, M17_TYPE_VOICE_CLEAR);
+	run(500);
+	CHECK(sm.view.state == RS_RX);
+	req(RREQ_PTT, 1);
+	run(300);
+	CHECK(sm.view.state == RS_TX && hw.keyed && !(v->flags & RADIO_M17_RX));
+	req(RREQ_PTT, 0);
+	m17_engine_tx_stop(&mfar);
+	run(800);
+	CHECK(!hw.keyed && sm.view.state == RS_IDLE);
+
+	// What we can't play is shown as such
+	mfar_call("@ALL", 3, M17_TYPE_STREAM | 1u << M17_TYPE_DATA_POS);
+	imbeVoiceGetStats(&a);
+	run(500);
+	imbeVoiceGetStats(&b);
+	CHECK((v->flags & (RADIO_M17_RX | RADIO_M17_PLAYED | RADIO_M17_NOT_VOICE)) == (RADIO_M17_RX | RADIO_M17_NOT_VOICE) && a.rx_in == b.rx_in);
+	m17_engine_tx_stop(&mfar);
+	run(500);
+
+	// Leaving the mode stops the engine and the stream
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(100);
+	CHECK(!radio_m17_running() && !imbeVoiceStreaming() && !fair[0].open);
+	m17_engine_end(&mfar);
+	mfar_running = false;
+	aud.feed = false;
+}
+
+#if CONFIG_SCAN
+// A scan holds on a call already running with our access number, and passes one with another
+static void test_m17_scan(void)
+{
+	uint16_t visits;
+
+	setup_codeplug();
+	add(3, "M17", 446100000, RADIO_MODE_M17, false, 2);	// zone Local, position 2
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	start();
+	m17_set("N0CALL", "", 3);
+	far_hz = 446100000;
+	req(RREQ_ZONE_POS, 0);
+	req(RREQ_SCAN, RSCAN_ZONE);
+	CHECK(!scan_holds_on(3, 3000, &visits) && visits >= 2 && sm.view.scan == SCAN_ZONE);
+	mfar_call("@ALL", 3, M17_TYPE_VOICE_CLEAR);
+	CHECK(scan_holds_on(3, 4000, &visits));
+	CHECK((sm.view.m17.flags & (RADIO_M17_PLAYED | RADIO_M17_LATE)) == (RADIO_M17_PLAYED | RADIO_M17_LATE));
+	m17_engine_tx_stop(&mfar);
+	run(RADIO_SCAN_DELAY_MS + 1200);
+	CHECK(sm.view.channel_number != 3 && sm.view.scan == SCAN_ZONE);
+	mfar_call("@ALL", 4, M17_TYPE_VOICE_CLEAR);
+	CHECK(!scan_holds_on(3, 4000, &visits) && visits >= 1 && sm.view.scan == SCAN_ZONE);
+	req(RREQ_SCAN, RSCAN_STOP);
+	m17_engine_end(&mfar);
+	mfar_running = false;
+	far_hz = 0;
+	run(100);
+}
+#endif
+#endif	// CONFIG_M17
+
 #if CONFIG_YSF
 // ---- YSF in the radio core (docs/spec/ysf.md 5): the far radio is a YSF engine on the other fake
 // provider. Dual watch between YSF and every other mode the build runs: each look starts its own engine (or the DMR
@@ -13750,6 +14064,9 @@ static void air_step(void)
 #endif
 #if CONFIG_YSF
 	yfar_step();
+#endif
+#if CONFIG_M17
+	mfar_step();
 #endif
 }
 #endif
@@ -16367,6 +16684,9 @@ static bool air_now_running(uint8_t mode)
 #if CONFIG_P25
 	case RADIO_MODE_P25: return radio_p25_running();
 #endif
+#if CONFIG_M17
+	case RADIO_MODE_M17: return radio_m17_running();
+#endif
 	default: return false;
 	}
 }
@@ -16389,6 +16709,10 @@ static void test_air_retry(uint8_t mode)
 	air_nofit = false;
 	memset(fair, 0, sizeof(fair));
 	start();
+#if CONFIG_M17
+	if (mode == RADIO_MODE_M17)
+		m17_set("N0CALL", "", 0);
+#endif
 
 	// Refused once: PTT is refused until the retry, then the channel works
 	air_open_fails = 1;
@@ -16634,6 +16958,14 @@ int main(void)
 #if CONFIG_NXDN
 	test_nxdn();
 	test_air_retry(RADIO_MODE_NXDN);
+#endif
+#if CONFIG_M17
+	test_m17_tx();
+	test_m17_rx();
+#if CONFIG_SCAN
+	test_m17_scan();
+#endif
+	test_air_retry(RADIO_MODE_M17);
 #endif
 #if CONFIG_YSF
 	test_ysf_wx();

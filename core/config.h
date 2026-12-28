@@ -398,12 +398,12 @@
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
 #endif
-// M17 (core/m17, docs/spec/m17.md): frames, callsigns and calls, not used by a mode yet
+// M17 voice (core/m17, docs/spec/m17.md) with Codec 2 3200 (core/codec2)
 #ifndef CONFIG_M17
 #define CONFIG_M17			0
 #endif
 #ifndef CONFIG_AIR
-#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
+#define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17)
 #endif
 // P25 trunked: the codec of its systems and channels (docs/spec/p25-codeplug.md 3), the control channel decoded, voice
 // channel grants followed and, where the system allows it, registration and transmit on a grant (core/p25/p25_follow.c)
@@ -424,6 +424,8 @@
 #ifndef CONFIG_IMBE
 #define CONFIG_IMBE			(CONFIG_P25 || CONFIG_YSF)
 #endif
+// The voice path on the PCM stream (core/imbe/imbeVoice.h): the full-rate codec's, and M17's with Codec 2
+#define VOICE_PCM_BUILT			(CONFIG_IMBE || CONFIG_M17)
 // The 2400 bit/s MBE voice codec (core/mbe/mbe2400.h), compatible with D-STAR's voice frames; MBE is on with it too
 #ifndef CONFIG_MBE2400
 #define CONFIG_MBE2400			0
@@ -584,7 +586,7 @@
 #error "CONFIG_NET_PPP needs CONFIG_HOSTLINK and CONFIG_DMR_IP_GATEWAY"
 #endif
 #if CONFIG_AIR_RAW && !CONFIG_AIR
-#error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-framed mode)"
+#error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN, CONFIG_YSF or CONFIG_M17 (an air-framed mode)"
 #endif
 #if CONFIG_AIR_RAW && !CONFIG_DEBUGLINK
 #error "CONFIG_AIR_RAW needs CONFIG_DEBUGLINK"
@@ -678,6 +680,9 @@
 #endif
 #if CONFIG_YSF && !CONFIG_DMR
 #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
+#endif
+#if CONFIG_M17 && !CONFIG_DMR
+#error "CONFIG_M17 needs CONFIG_DMR (it runs with the modem in its digital mode)"
 #endif
 #if (CONFIG_APRS_RX && !CONFIG_APRS_AFSK) || (CONFIG_APRS_IGATE && !(CONFIG_APRS_RX && CONFIG_HOSTLINK))
 #error "an APRS sub-feature is on without its parent (APRS_RX needs APRS_AFSK; APRS_IGATE needs APRS_RX and HOSTLINK)"

@@ -90,13 +90,16 @@ static radio_nxdn_settings_t pending_nxdn;	// radio_req_nxdn_settings -> the rad
 static radio_ysf_settings_t pending_ysf;	// radio_req_ysf_settings -> the radio task, under view_lock
 static struct { uint8_t cmd; uint32_t arg; char text[YSF_WX_TEXT_LEN + 1]; } pending_wx;	// radio_req_ysf_wx
 #endif
+#if CONFIG_M17
+static radio_m17_settings_t pending_m17;	// radio_req_m17_settings -> the radio task, under view_lock
+#endif
 #if CONFIG_DMR_PRIVACY
 static int32_t pending_privacy;	// radio_req_dmr_privacy -> the radio task, under view_lock
 #endif
 // The other pending_* values: a bit each until the radio task takes it in, under view_lock. Each change queues
 // RREQ_SETTINGS with its bit (0: the settings) to keep its place; one that finds no room sets pend_jump, and everything
 // pending is taken in before the next request (transmit inhibit, then PTT, must stay in that order)
-enum { PEND_P25 = 1, PEND_NXDN = 2, PEND_YSF = 4, PEND_PRIVACY = 8 };
+enum { PEND_P25 = 1, PEND_NXDN = 2, PEND_YSF = 4, PEND_PRIVACY = 8, PEND_M17 = 16 };
 static volatile uint8_t pend;
 static volatile bool pend_jump;
 #if CONFIG_AIR_RAW
@@ -260,6 +263,12 @@ static void take(uint8_t bits)
 		case PEND_YSF:
 			radio_ysf_set_settings(&pending_ysf);
 			req.type = RREQ_YSF_SET;
+			break;
+#endif
+#if CONFIG_M17
+		case PEND_M17:
+			radio_m17_set_settings(&pending_m17);
+			req.type = RREQ_M17_SET;
 			break;
 #endif
 #if CONFIG_DMR_PRIVACY
@@ -892,7 +901,7 @@ static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait)
 	send(&req, wait);
 }
 
-#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
 void radio_req_mode(uint8_t mode) { post(RREQ_MODE, mode, 0); }
 #endif
 #if CONFIG_RADIO_DETOUR
@@ -955,6 +964,19 @@ void radio_req_nxdn_settings(const radio_nxdn_settings_t *s)
 	pend |= PEND_NXDN;
 	xSemaphoreGive(view_lock);
 	post_pending(PEND_NXDN, pdMS_TO_TICKS(50));
+}
+#endif
+#if CONFIG_M17
+void radio_req_m17_settings(const radio_m17_settings_t *s)
+{
+	if (view_lock == NULL) {
+		return;
+	}
+	xSemaphoreTake(view_lock, portMAX_DELAY);
+	pending_m17 = *s;
+	pend |= PEND_M17;
+	xSemaphoreGive(view_lock);
+	post_pending(PEND_M17, pdMS_TO_TICKS(50));
 }
 #endif
 #if CONFIG_YSF
