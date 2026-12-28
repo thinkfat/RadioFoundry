@@ -203,6 +203,11 @@ codec2Test: codec2Test.c codec2EncodeReference.c $(CODEC2) $(CORE)/mbe/mbe_dsp.c
 codec2TestReference: codec2Test.c $(CODEC2) $(CODEC2_HEADERS)
 	$(CC) $(CFLAGS) -Wshadow -Wdouble-promotion -DCODEC2_3200_REFERENCE -o $@ $(filter %.c,$^) -lm
 
+# M17 frames (core/m17). The test includes m17_frame.c, for its tables
+TESTS   += m17Test
+m17Test: m17Test.c $(wildcard $(CORE)/m17/*) $(CORE)/air/air_syms.h $(CORE)/fec/conv.c $(CORE)/fec/golay.c
+	$(CC) $(CFLAGS) -Wshadow -o $@ m17Test.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c
+
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
 MBE     := $(filter-out $(MBE2400),$(wildcard $(CORE)/mbe/*.c))
@@ -350,6 +355,7 @@ run: $(TESTS)
 	./fxpTest
 	./codec2Test
 	./codec2TestReference
+	./m17Test
 	./mbeTest > mbeTest.out || { cat mbeTest.out; exit 1; }; tail -1 mbeTest.out
 	./imbeEncTest > imbeEncTest.out || { cat imbeEncTest.out; exit 1; }; tail -1 imbeEncTest.out
 	./mbe2400Test > mbe2400Test.out || { cat mbe2400Test.out; exit 1; }; tail -1 mbe2400Test.out

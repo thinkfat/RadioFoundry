@@ -195,6 +195,9 @@ endif
 ifeq ($(CONFIG_YSF),y)
 CORE_DIRS += core/ysf
 endif
+ifeq ($(CONFIG_M17),y)
+CORE_DIRS += core/m17
+endif
 ifeq ($(CONFIG_MBE),y)
 CORE_DIRS += core/mbe
 endif
@@ -271,6 +274,10 @@ ifneq ($(CONFIG_MBE2400),y)
 APP_SRC := $(filter-out core/mbe/mbe2400%.c,$(APP_SRC))
 else ifneq ($(CONFIG_AIR),y)
 APP_SRC += core/fec/golay.c
+endif
+# M17 without an air-framed mode (CONFIG_AIR brings all of core/fec)
+ifeq ($(CONFIG_M17)$(filter y,$(CONFIG_AIR)),y)
+APP_SRC += $(filter-out $(APP_SRC),core/fec/conv.c core/fec/golay.c)
 endif
 # The fast codeplug protocol (core/cps is globbed with CPS_OPENFW): only with its own switch
 ifneq ($(CONFIG_CPS_FAST),y)

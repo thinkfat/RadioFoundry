@@ -129,6 +129,10 @@ source = ["core/ysf", "core/air", "core/fec", "core/mbe", "core/imbe", "core/rad
           "core/radio/radio_air.h", "core/radio/radio_air_mem.c", "core/radio/radio_air_voice.c",
           "core/debuglink/debuglink_view_ysf.c"]
 
+[feature.m17]
+switch = "M17"
+spec = "docs/spec/m17.md"
+
 [feature.mbe2400]
 spec = "docs/spec/mbe-2400.md"
 source = ["core/mbe", "core/fec/golay.c", "core/fec/golay.h"]

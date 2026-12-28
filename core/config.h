@@ -398,6 +398,10 @@
 #ifndef CONFIG_YSF
 #define CONFIG_YSF			0
 #endif
+// M17 (core/m17, docs/spec/m17.md): the frame coding, not used by a mode yet
+#ifndef CONFIG_M17
+#define CONFIG_M17			0
+#endif
 #ifndef CONFIG_AIR
 #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
 #endif
