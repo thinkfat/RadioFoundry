@@ -184,3 +184,22 @@ Receive-state processing accounted for 406.653 ms across the 46 late frames. Thi
 status and signal-level work and includes scan, roaming, and squelch. The hardware status read accounted
 for 29.776 ms across those frames. Both runs delivered all 1,560 blocks with zero callback gaps over 30 ms,
 queue underruns, or producer timeouts.
+
+## Scan time in the receive phase
+
+Build `8fb6c4d0` split receive-state processing into scan, roaming, squelch, and the remaining work. The
+polled pass delivered all 1,560 blocks with zero callback gaps over 30 ms, queue underruns, or producer
+timeouts. There were 46 decodes at or above 20 ms elapsed, and none at or above 20 ms after subtracting
+time switched out.
+
+| Measurement | Result |
+|---|---:|
+| Longest elapsed decode | 21.919 ms |
+| Time switched out during the longest decode | 14.187 ms |
+| Scan phase during the longest decode | 9.114 ms |
+| Scan phase time across all 46 late frames | 417.689 ms |
+| Maximum decode time with the decoder task selected | 8.479 ms |
+
+Roaming and squelch accounted for zero attributed time in the late frames. The view immediately after
+the run showed dual watch active. The radio's idle state alone does not establish that the receiver
+stayed on a fixed channel during these tests.
