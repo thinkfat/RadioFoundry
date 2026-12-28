@@ -293,7 +293,7 @@ static const flow_t flows[] = {
 	{ "Q M17 VFO: Mode goes on from YSF to M17", "p25 nxdn ysf m17 ok 4 up ok dlmode:ysf", "quick 4", "mode=m17 toast=VFO:_M17", 2, false },
 	{ "Q M17 VFO: then round to FM", "p25 nxdn ysf m17 ok 4 up ok dlmode:m17", "quick 4", "mode=fm", 2, false },
 #if CONFIG_CHANNEL_EDIT
-	{ "Q M17: tile 3 types the destination", "dlmode:m17", "quick 3", "screen=text", 2, false },
+	{ "Q M17: tile 3 types the destination", "dlmode:m17", "quick 3", "screen=text shows=Destination", 2, false },
 	{ "Q M17: a typed destination", "dlmode:m17 quick 3", "2 ok", "screen=quick m17dst=A shows=A", 2, false },
 	{ "Q M17: no such destination", "dlmode:m17 quick 3", "1 1 1 1 1 ok", "screen=quick m17dst=@ALL toast=A_callsign,_@ALL_or_#name", 6, false },
 	{ "Q M17: emptied, everyone again", "dlmode:m17 quick 3 2 ok 3", "back ok", "m17dst=@ALL", 2, false },
@@ -1178,7 +1178,7 @@ static const flow_t flows[] = {
 	// The YSF callsign: the radio name's until one is typed; the radio ID: shown, never edited (the chip's,
 	// docs/spec/ysf.md 6), and on About
 	{ "S My radio shows the callsign", "ok 7 0 ok", "down down down down", "screen=dmr-id focus=" MY_CALL_LABEL " shows=N0CALL", 4, false },
-	{ "S YSF callsign opens text entry", "ok 7 0 ok down down down down", "ok", "screen=text", 1, false },
+	{ "S YSF callsign opens text entry", "ok 7 0 ok down down down down", "ok", "screen=text shows=Callsign", 1, false },
 	{ "S YSF callsign typed and saved", "ok 7 0 ok down down down down ok", "2 ok",
 	  "screen=dmr-id toast=Saved writes=1 focus=" MY_CALL_LABEL " shows=N0CALLA", 2, true },
 	{ "S My radio shows the YSF radio ID", "ok 7 0 ok", "down down down down down", "screen=dmr-id focus=YSF_RID shows=K7Q2Z", 5, false },

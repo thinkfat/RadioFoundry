@@ -2532,6 +2532,11 @@ msgctxt "LABEL_NAME"
 msgid "Name"
 msgstr "Nome"
 
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DESTINATION"
+msgid "Destination"
+msgstr "Destino"
+
 #: core/ui/ui_menus.c core/ui/ui_satellite.c
 msgctxt "SATELLITE_2"
 msgid "Satellite"
@@ -2641,11 +2646,6 @@ msgstr "Modo"
 msgctxt "QUICK_LABEL_VOICE"
 msgid "Voice"
 msgstr "Voz"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_DESTINATION"
-msgid "Destination"
-msgstr "Destino"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"

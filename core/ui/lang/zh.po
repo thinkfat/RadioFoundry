@@ -2534,6 +2534,11 @@ msgctxt "LABEL_NAME"
 msgid "Name"
 msgstr "名称"
 
+#: core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_DESTINATION"
+msgid "Destination"
+msgstr "目标"
+
 #: core/ui/ui_menus.c core/ui/ui_satellite.c
 msgctxt "SATELLITE_2"
 msgid "Satellite"
@@ -2643,11 +2648,6 @@ msgstr "模式"
 msgctxt "QUICK_LABEL_VOICE"
 msgid "Voice"
 msgstr "语音"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_DESTINATION"
-msgid "Destination"
-msgstr "目标"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"

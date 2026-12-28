@@ -2202,7 +2202,7 @@ static uint8_t text_mode;
 #if CONFIG_SATELLITE_TLE
 static uint8_t satellite_text_line;
 #endif
-enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN, TEXT_DESTINATION,
 #if CONFIG_SATELLITE_TLE
 	TEXT_SATELLITE,
 #endif
@@ -2329,9 +2329,9 @@ static void text_draw(void)
 {
 	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
 #if CONFIG_SATELLITE_TLE
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(SATELLITE_2, "Satellite") };
+		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(CHAN_LABEL_DESTINATION, "Destination"), TRN(SATELLITE_2, "Satellite") };
 #else
-		TRN(TEXT_TITLE_CALLSIGN, "Callsign") };
+		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(CHAN_LABEL_DESTINATION, "Destination") };
 #endif
 	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 #if CONFIG_SATELLITE_TLE
@@ -2717,6 +2717,7 @@ static void m17_dst_open(const char *now, void (*done)(void))
 {
 	str_copy(m17_dst, sizeof m17_dst, now);
 	text_open(m17_dst, M17_CP_DST_LEN, SCR_TEXT);
+	text_prefix = TEXT_DESTINATION;
 	text_done = done;
 }
 
@@ -5412,6 +5413,8 @@ static void dmr_id_select(uint16_t i, bool hold)
 #endif
 		     CODEPLUG_NAME_LEN);
 	text_done = my_text_kept;
+	if (my_names[i] == UI_NAME_YSF_CALL)
+		text_prefix = TEXT_CALLSIGN;
 #else
 	ui_toast(TR(WHY_TYPING_NOT_IN_BUILD, "Typing: not in this build"));
 #endif
