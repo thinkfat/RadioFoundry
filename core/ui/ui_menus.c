@@ -2512,6 +2512,19 @@ static const ui_scr_def_t message_text_screen = {
 
 #endif
 
+#if CONFIG_M17
+// Here, not with the channel editor: the quick settings use it on a radio without one
+void ui_menus_m17_now(m17_chan_t *c)
+{
+	const radio_m17_view_t *m = &ui_view()->m17;
+	memset(c, 0, sizeof *c);
+	c->tx_can = m->tx_can;
+	c->rx_can = m->rx_can;
+	if (strcmp(m->talk, "@ALL") != 0)
+		str_copy(c->dst, sizeof c->dst, m->talk);
+}
+#endif
+
 #if CONFIG_CHANNEL_LIST
 // ======================= Channels: every codeplug channel by number (hub 5) =======================
 // The raw row is the channel number - 1 (with CONFIG_CHANNEL_EDIT, raw 0 is "New from current" and the raw
@@ -2698,19 +2711,8 @@ static const ui_scr_def_t chlist_screen = {
 		.raw_each = chlist_raw_each, .raw_used = chlist_raw_used },
 };
 
-#if CONFIG_M17
+#if CONFIG_M17 && CONFIG_CHANNEL_EDIT
 // ======================= The M17 destination (m17.md 9) =======================
-void ui_menus_m17_now(m17_chan_t *c)
-{
-	const radio_m17_view_t *m = &ui_view()->m17;
-	memset(c, 0, sizeof *c);
-	c->tx_can = m->tx_can;
-	c->rx_can = m->rx_can;
-	if (strcmp(m->talk, "@ALL") != 0)
-		str_copy(c->dst, sizeof c->dst, m->talk);
-}
-
-#if CONFIG_CHANNEL_EDIT
 static char m17_dst[M17_CP_DST_LEN + 1];	// the one being typed
 
 static void m17_dst_open(const char *now, void (*done)(void))
@@ -2752,7 +2754,6 @@ void ui_menus_m17_dst(void)
 	ui_menus_m17_now(&c);
 	m17_dst_open(c.dst, m17_dst_kept);
 }
-#endif
 #endif
 
 // ======================= One channel's settings, edited in place (ui.md 2.1) =======================

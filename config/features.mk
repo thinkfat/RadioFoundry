@@ -336,7 +336,7 @@ CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
 # either. Needs DMR
 CONFIG_YSF ?= $(CONFIG_DMR)
 # M17 voice (core/m17, docs/spec/m17.md): frames, the call layer and its engine on the air interface, with Codec 2 3200
-# (core/codec2) on the PCM voice path. No channel, menu or modem driver offers it yet, so it is off everywhere. Needs DMR
+# (core/codec2) on the PCM voice path. Off by default: receive is not yet checked on a radio. Needs DMR
 CONFIG_M17 ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
 # interface, on with any air-framed mode (P25, NXDN, YSF, M17); IMBE the full-rate voice codec and its voice path, with P25 or YSF (VW); MBE2400 the 2400
