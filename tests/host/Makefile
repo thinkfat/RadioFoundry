@@ -197,7 +197,7 @@ nxdnEngineTestNxdnRx: nxdnEngineTest.c $(CORE)/air/air_softmodem.h $(CORE)/confi
 TESTS   += codec2Test codec2TestReference
 CODEC2 := $(CORE)/codec2/codec2_3200.c $(CORE)/codec2/codec2_3200_encode.c
 CODEC2_HEADERS := $(CORE)/codec2/codec2_3200.h $(CORE)/mbe/mbe_dsp.h
-codec2Test: codec2Test.c $(CODEC2) $(CORE)/mbe/mbe_dsp.c $(CORE)/mbe/mbe_tab.c $(CODEC2_HEADERS) $(CORE)/dsp/fxp.h
+codec2Test: codec2Test.c codec2EncodeReference.c $(CODEC2) $(CORE)/mbe/mbe_dsp.c $(CORE)/mbe/mbe_tab.c $(CODEC2_HEADERS) $(CORE)/dsp/fxp.h
 	$(CC) $(CFLAGS) -Wshadow -Wdouble-promotion -o $@ $(filter %.c,$^) -lm
 
 codec2TestReference: codec2Test.c $(CODEC2) $(CODEC2_HEADERS)

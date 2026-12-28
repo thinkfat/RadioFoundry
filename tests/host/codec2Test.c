@@ -2,6 +2,7 @@
 // Copyright (c) 2026 The RadioFoundry Authors
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "codec2/codec2_3200.h"
@@ -224,12 +225,78 @@ static void test_encoder_reset_and_noise(void)
 	CHECK(memcmp(frame, silence, sizeof frame) == 0);
 }
 
+#if !defined(CODEC2_3200_REFERENCE)
+void codec2_3200_encode_reference(codec2_3200_encoder_t *encoder, const int16_t pcm[CODEC2_3200_SAMPLES],
+				  uint8_t frame[CODEC2_3200_BYTES]);
+
+// The fixed-point encoder against the floating-point one over a speech file, scaled by num / 16 plus an offset.
+static void compare_speech(const char *path, int num, int offset)
+{
+	codec2_3200_encoder_t fixed, reference;
+	int16_t pcm[CODEC2_3200_SAMPLES];
+	unsigned frames = 0, same = 0, voicing = 0, pitch = 0, energy = 0, lsp = 0, voiced = 0;
+	FILE *f = fopen(path, "rb");
+	CHECK(f != NULL);
+	if (f == NULL)
+		return;
+	codec2_3200_encoder_reset(&fixed);
+	codec2_3200_encoder_reset(&reference);
+	while (fread(pcm, sizeof pcm, 1, f) == 1) {
+		uint8_t a[CODEC2_3200_BYTES], b[CODEC2_3200_BYTES];
+		codec2_3200_params_t pa, pb;
+		for (unsigned i = 0; i < CODEC2_3200_SAMPLES; i++) {
+			int v = pcm[i] * num / 16 + offset;
+			pcm[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+		}
+		codec2_3200_encode(&fixed, pcm, a);
+		codec2_3200_encode_reference(&reference, pcm, b);
+		codec2_3200_unpack(a, &pa);
+		codec2_3200_unpack(b, &pb);
+		frames++;
+		same += memcmp(a, b, sizeof a) == 0;
+		voicing += pa.voiced[0] != pb.voiced[0] || pa.voiced[1] != pb.voiced[1];
+		if (pa.voiced[1] && pb.voiced[1]) {
+			voiced++;
+			pitch += fabsf(pa.pitch_hz - pb.pitch_hz) > 3.0f;	// more than one step
+		}
+		energy += pa.energy_index > pb.energy_index + 1 || pb.energy_index > pa.energy_index + 1;
+		for (unsigned i = 0; i < CODEC2_3200_LSPS; i++) {
+			if (abs((int)pa.lsp_hz[i] - (int)pb.lsp_hz[i]) > 50) {
+				lsp++;
+				break;
+			}
+		}
+	}
+	fclose(f);
+	printf("%s x%d/16 %+d: %u frames (%u voiced), %u identical; off: voicing %u, pitch %u, energy %u, LSP %u\n",
+	       path, num, offset, frames, voiced, same, voicing, pitch, energy, lsp);
+	CHECK(frames > 100 && voiced > 20);
+	CHECK(voicing * 50 <= frames && pitch * 50 <= frames);
+	CHECK(energy * 50 <= frames && lsp * 50 <= frames);
+}
+
+static void test_encoder_against_reference(void)
+{
+	static const char *const files[] = { "../data/voice/test_transmission.pcm",
+					     "../data/voice/ten_second_countdown.pcm" };
+	for (unsigned i = 0; i < sizeof files / sizeof files[0]; i++) {
+		compare_speech(files[i], 16, 0);
+		compare_speech(files[i], 1, 0);
+		compare_speech(files[i], 64, 0);	// clipped
+		compare_speech(files[i], 8, 3000);	// microphone offset
+	}
+}
+#endif
+
 int main(void)
 {
 	test_unpack();
 	test_pack();
 	test_encode_tones();
 	test_encoder_reset_and_noise();
+#if !defined(CODEC2_3200_REFERENCE)
+	test_encoder_against_reference();
+#endif
 	test_stream();
 	test_pitch();
 	test_damaged_frames();
