@@ -214,6 +214,12 @@ TESTS   += m17CallTest
 m17CallTest: m17CallTest.c $(wildcard $(CORE)/m17/*) $(CORE)/air/air_syms.h $(CORE)/air/air_framer.c $(CORE)/air/air_framer.h $(CORE)/fec/conv.c $(CORE)/fec/golay.c
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ m17CallTest.c $(wildcard $(CORE)/m17/*.c) $(CORE)/air/air_framer.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c
 
+# M17 calls as samples: the soft modem both ways around a modeled channel
+TESTS   += m17AirTest
+M17_AIR := $(wildcard $(CORE)/m17/*.c) $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(CORE)/air/air_softmodem_tx.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c
+m17AirTest: m17AirTest.c $(M17_AIR) $(wildcard $(CORE)/m17/*.h) $(CORE)/air/air_softmodem.h $(CORE)/air/air_syms.h $(CORE)/air/air_framer.h $(CORE)/dsp/fxp.h
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -o $@ m17AirTest.c $(M17_AIR) -lm
+
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
 MBE     := $(filter-out $(MBE2400),$(wildcard $(CORE)/mbe/*.c))
@@ -364,6 +370,7 @@ run: $(TESTS)
 	./m17Test
 	./m17AddrTest
 	./m17CallTest
+	./m17AirTest
 	./mbeTest > mbeTest.out || { cat mbeTest.out; exit 1; }; tail -1 mbeTest.out
 	./imbeEncTest > imbeEncTest.out || { cat imbeEncTest.out; exit 1; }; tail -1 imbeEncTest.out
 	./mbe2400Test > mbe2400Test.out || { cat mbe2400Test.out; exit 1; }; tail -1 mbe2400Test.out
