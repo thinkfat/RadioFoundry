@@ -195,7 +195,7 @@ nxdnEngineTestNxdnRx: nxdnEngineTest.c $(CORE)/air/air_softmodem.h $(CORE)/confi
 	$(CC) $(CFLAGS) -DCONFIG_DMR=1 -DCONFIG_NXDN=1 -DCONFIG_NXDN_SCRAMBLER=1 -DAIR_SOFTMODEM_NXDN_RX=1 -DWANT_NXDN_RX -I$(ROOT)/hal -Wshadow -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(CORE)/air/air_voice.c $(NXDN) $(CORE)/nxdn/nxdn_scramble.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
 
 TESTS   += codec2Test codec2TestReference
-CODEC2 := $(CORE)/codec2/codec2_3200.c
+CODEC2 := $(CORE)/codec2/codec2_3200.c $(CORE)/codec2/codec2_3200_encode.c
 CODEC2_HEADERS := $(CORE)/codec2/codec2_3200.h $(CORE)/mbe/mbe_dsp.h
 codec2Test: codec2Test.c $(CODEC2) $(CORE)/mbe/mbe_dsp.c $(CORE)/mbe/mbe_tab.c $(CODEC2_HEADERS) $(CORE)/dsp/fxp.h
 	$(CC) $(CFLAGS) -Wshadow -Wdouble-promotion -o $@ $(filter %.c,$^) -lm

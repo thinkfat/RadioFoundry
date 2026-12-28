@@ -37,6 +37,11 @@ static unsigned read_index(const uint8_t *frame, unsigned *bit, unsigned width)
 
 // Appendix A.1 gives pitch and energy as uniform grids and the LSP differences
 // as two piecewise uniform grids (docs/spec/codec2-3200.md).
+static unsigned lsp_step(unsigned band, unsigned index)
+{
+	return band >= 3 && band < 6 && index >= 8 ? 200u + 50u * (index - 7u) : 25u * (index + 1u);
+}
+
 void codec2_3200_unpack(const uint8_t frame[CODEC2_3200_BYTES], codec2_3200_params_t *params)
 {
 	unsigned bit = 0;
@@ -50,8 +55,55 @@ void codec2_3200_unpack(const uint8_t frame[CODEC2_3200_BYTES], codec2_3200_para
 	unsigned hz = 0;
 	for (unsigned i = 0; i < CODEC2_3200_LSPS; i++) {
 		unsigned index = read_index(frame, &bit, 5);
-		hz += i >= 3 && i < 6 && index >= 8 ? 200u + 50u * (index - 7u) : 25u * (index + 1u);
+		hz += lsp_step(i, index);
 		params->lsp_hz[i] = (uint16_t)hz;
+	}
+}
+
+static void write_index(uint8_t *frame, unsigned *bit, unsigned index, unsigned width)
+{
+	unsigned gray = index ^ (index >> 1);
+
+	for (unsigned i = width; i > 0; i--) {
+		frame[*bit / 8] |= (uint8_t)(((gray >> (i - 1)) & 1u) << (7u - *bit % 8));
+		(*bit)++;
+	}
+}
+
+static unsigned uniform_index(float steps, unsigned count)
+{
+	if (!(steps > 0.0f))
+		return 0;
+	if (steps >= (float)(count - 1))
+		return count - 1;
+	return (unsigned)(steps + 0.5f);
+}
+
+void codec2_3200_pack(const codec2_3200_params_t *params, uint8_t frame[CODEC2_3200_BYTES])
+{
+	unsigned bit = 0;
+	memset(frame, 0, CODEC2_3200_BYTES);
+	write_index(frame, &bit, params->voiced[0], 1);
+	write_index(frame, &bit, params->voiced[1], 1);
+	write_index(frame, &bit, uniform_index((params->pitch_hz - 50.0f) * (128.0f / 350.0f), 128), 7);
+	float db = params->energy > 0.0f ? 10.0f * log10f(params->energy) : -10.0f;
+	write_index(frame, &bit, uniform_index((db + 10.0f) * (32.0f / 50.0f), 32), 5);
+
+	unsigned previous = 0;
+	for (unsigned i = 0; i < CODEC2_3200_LSPS; i++) {
+		int target = (int)params->lsp_hz[i] - (int)previous;
+		// Leave at least one minimum step for each trailing root and one before Nyquist.
+		unsigned limit = 4000u - previous - 25u * (CODEC2_3200_LSPS - i);
+		unsigned index = 0;
+		for (unsigned j = 1; j < 32; j++) {
+			unsigned lower = lsp_step(i, j - 1);
+			unsigned upper = lsp_step(i, j);
+			if (upper > limit || 2 * target <= (int)(lower + upper))
+				break;
+			index = j;
+		}
+		write_index(frame, &bit, index, 5);
+		previous += lsp_step(i, index);
 	}
 }
 

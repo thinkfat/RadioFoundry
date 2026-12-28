@@ -11,6 +11,7 @@ enum {
 	CODEC2_3200_SAMPLES = 160,
 	CODEC2_3200_SUBFRAME = 80,
 	CODEC2_3200_LSPS = 10,
+	CODEC2_3200_HISTORY = 320,
 };
 
 typedef struct {
@@ -38,6 +39,16 @@ typedef struct {
 #endif
 	bool started;
 } codec2_3200_decoder_t;
+
+typedef struct {
+	int16_t history[CODEC2_3200_HISTORY];
+} codec2_3200_encoder_t;
+
+// Pack pitch, linear prediction residual energy and LSPs. energy_index is set by unpack only.
+void codec2_3200_pack(const codec2_3200_params_t *params, uint8_t frame[CODEC2_3200_BYTES]);
+void codec2_3200_encoder_reset(codec2_3200_encoder_t *encoder);
+void codec2_3200_encode(codec2_3200_encoder_t *encoder, const int16_t pcm[CODEC2_3200_SAMPLES],
+		      uint8_t frame[CODEC2_3200_BYTES]);
 
 void codec2_3200_unpack(const uint8_t frame[CODEC2_3200_BYTES], codec2_3200_params_t *params);
 void codec2_3200_decoder_reset(codec2_3200_decoder_t *decoder);

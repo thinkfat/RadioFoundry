@@ -136,9 +136,100 @@ static void test_damaged_frames(void)
 	}
 }
 
+static void check_lsp_range(const codec2_3200_params_t *params)
+{
+	CHECK(params->lsp_hz[0] >= 25);
+	CHECK(params->lsp_hz[CODEC2_3200_LSPS - 1] <= 3975);
+	for (unsigned i = 1; i < CODEC2_3200_LSPS; i++)
+		CHECK(params->lsp_hz[i] >= params->lsp_hz[i - 1] + 25u);
+}
+
+static void test_pack(void)
+{
+	codec2_3200_params_t params;
+	uint8_t frame[CODEC2_3200_BYTES];
+	for (unsigned i = 0; i < sizeof speech / sizeof speech[0]; i++) {
+		codec2_3200_unpack(speech[i], &params);
+		codec2_3200_pack(&params, frame);
+		CHECK(memcmp(frame, speech[i], sizeof frame) == 0);
+	}
+
+	params.pitch_hz = 420.0f;
+	params.energy = 1e5f;
+	for (unsigned i = 0; i < CODEC2_3200_LSPS; i++)
+		params.lsp_hz[i] = 4500;
+	codec2_3200_pack(&params, frame);
+	codec2_3200_unpack(frame, &params);
+	CHECK(params.pitch_hz == 397.265625f);
+	CHECK(params.energy_index == 31);
+	check_lsp_range(&params);
+}
+
+static void test_encode_tones(void)
+{
+	static const float tones[] = { 52.0f, 80.0f, 125.0f, 197.0f, 392.0f };
+	codec2_3200_encoder_t encoder;
+	uint8_t frame[CODEC2_3200_BYTES];
+	int16_t pcm[CODEC2_3200_SAMPLES];
+
+	for (unsigned i = 0; i < sizeof tones / sizeof tones[0]; i++) {
+		codec2_3200_encoder_reset(&encoder);
+		for (unsigned n = 0; n < 4; n++) {
+			for (unsigned j = 0; j < CODEC2_3200_SAMPLES; j++) {
+				float t = (float)(n * CODEC2_3200_SAMPLES + j);
+				float phase = t * tones[i] * (6.28318530718f / 8000.0f);
+				pcm[j] = (int16_t)(9000.0f * sinf(phase));
+			}
+			codec2_3200_encode(&encoder, pcm, frame);
+		}
+		codec2_3200_params_t params;
+		codec2_3200_unpack(frame, &params);
+		CHECK(params.voiced[0] && params.voiced[1]);
+		CHECK(fabsf(params.pitch_hz - tones[i]) <= 3.0f);
+		check_lsp_range(&params);
+		CHECK(fabsf((float)params.lsp_hz[0] - tones[i]) < 40.0f);
+	}
+}
+
+static void test_encoder_reset_and_noise(void)
+{
+	codec2_3200_encoder_t encoder;
+	codec2_3200_params_t params;
+	int16_t pcm[CODEC2_3200_SAMPLES] = { 0 };
+	uint8_t frame[CODEC2_3200_BYTES], silence[CODEC2_3200_BYTES];
+	uint32_t noise = 92;
+
+	codec2_3200_encoder_reset(&encoder);
+	codec2_3200_encode(&encoder, pcm, silence);
+	codec2_3200_unpack(silence, &params);
+	CHECK(!params.voiced[0] && !params.voiced[1]);
+	CHECK(params.pitch_hz == 50.0f && params.energy_index == 0);
+	check_lsp_range(&params);
+
+	for (unsigned n = 0; n < 8; n++) {
+		for (unsigned j = 0; j < CODEC2_3200_SAMPLES; j++) {
+			noise = 1664525u * noise + 1013904223u;
+			pcm[j] = (int16_t)((int32_t)(noise >> 16) - 32768);
+		}
+		codec2_3200_encode(&encoder, pcm, frame);
+		codec2_3200_unpack(frame, &params);
+		CHECK(!params.voiced[0] && !params.voiced[1]);
+		CHECK(params.energy_index == 31);
+		check_lsp_range(&params);
+	}
+
+	codec2_3200_encoder_reset(&encoder);
+	memset(pcm, 0, sizeof pcm);
+	codec2_3200_encode(&encoder, pcm, frame);
+	CHECK(memcmp(frame, silence, sizeof frame) == 0);
+}
+
 int main(void)
 {
 	test_unpack();
+	test_pack();
+	test_encode_tones();
+	test_encoder_reset_and_noise();
 	test_stream();
 	test_pitch();
 	test_damaged_frames();
