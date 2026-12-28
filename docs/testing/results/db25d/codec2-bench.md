@@ -266,7 +266,7 @@ stack free. The owner reported that the speech was clear. Encoding ran offline: 
 
 ## Live microphone
 
-Build `023e64e4` recorded 10 s of the owner speaking into the radio, with TX blocked and dual watch stopped on an FM
+Build `023e64e4` recorded 10 s of the owner speaking, with TX blocked and dual watch stopped on an FM
 channel. Each 20 ms block went through the radio's microphone gain and was encoded as it arrived. Playback then
 decoded the kept frames live.
 
@@ -280,4 +280,5 @@ decoded the kept frames live.
 
 No microphone block was lost, and the longest time from a block's arrival to its encoded frame was 14.5 ms. Playback had
 no queue underruns or producer timeouts. The input peaked at 11,254 of 32,767 before the microphone gain and 17,848
-after it. The modem's transmit path was not running.
+after it. The owner heard the recording played back on the connected microphone's built-in speaker. The modem's
+transmit path was not running.
