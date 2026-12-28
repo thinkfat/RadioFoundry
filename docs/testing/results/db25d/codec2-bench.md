@@ -112,3 +112,19 @@ All 1,560 PCM blocks reached the speaker path. The longest interval between call
 zero callback gaps over 30 ms, underruns in either queue, or producer timeouts. Compared with the preceding
 priority-1 trial, the worst elapsed decode during playback fell from 25.871 ms to 21.592 ms, and the number
 of elapsed decodes at or above 20 ms fell from 94 to 81. Every remaining overrun involved preemption.
+
+## DebugLink polling comparison
+
+Three consecutive paced runs used build `0e581d27`, the same idle FM channel with TX blocked, and 15 repeats
+of the same fixture. The host either waited 33 seconds before requesting the result or polled every 250 ms.
+
+| Run | Longest elapsed decode | Frames at or above 20 ms | Maximum time with the decoder task selected |
+|---|---:|---:|---:|
+| Quiet link | 20.535 ms | 18 | 8.162 ms |
+| Status polling | 20.277 ms | 1 | 8.547 ms |
+| Quiet link, repeat | 16.896 ms | 0 | 8.135 ms |
+
+Each run delivered all 1,560 PCM blocks with zero callback gaps over 30 ms, queue underruns, or producer
+timeouts. All decodes took less than 20 ms after subtracting time switched out. The two quiet runs differed
+by 18 deadline misses, and the polled run fell between them. The measurements do not establish an effect
+from polling.
