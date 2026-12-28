@@ -146,3 +146,23 @@ In the quiet run the radio task accounted for 711.620 ms across all late frames,
 to other tasks. Input accounted for 34.257 ms, DMR for 12.262 ms, the host for 12.104 ms, and audio for 7.964 ms.
 Time attributed to a task includes interrupts serviced while it was selected. Both runs delivered all 1,560
 blocks with zero callback gaps over 30 ms, queue underruns, or producer timeouts.
+
+## Radio poll phases
+
+Build `24890891` labeled radio task phases in the same scheduler trace. Two runs used the same idle FM
+channel, priority-2 decoder, and TX block, with 15 repeats of the same fixture.
+
+| Measurement | Quiet link | Status polling |
+|---|---:|---:|
+| Longest elapsed decode | 18.960 ms | 22.573 ms |
+| Time switched out during the longest decode | 12.177 ms | 14.958 ms |
+| Time in the remaining radio poll during the longest decode | 8.906 ms | 9.216 ms |
+| Time in the hardware status read during the longest decode | 0.696 ms | 0.663 ms |
+| Frames at or above 20 ms | 0 | 25 |
+| Frames still at or above 20 ms after subtracting time switched out | 0 | 0 |
+
+Across the 25 late frames, the remaining poll accounted for 230.564 ms of attributed time switched out.
+The status read accounted for 16.737 ms, APRS for 6.185 ms, the volume poll for 0.580 ms, and the battery
+poll for 0.376 ms. The remainder includes several paths in the main poll that the trace does not yet
+distinguish. Both runs delivered all 1,560 blocks with zero callback gaps over 30 ms, queue underruns, or
+producer timeouts.
