@@ -60,6 +60,7 @@ MAXIMAL_SKIP := USB_NETWORK NET_PPP DMR_IP_GATEWAY NET_TCP NET_KISS NET_HTTP NET
 # (those two follow the debug link and beeps by default, so the maximal configuration turns them off by name)
 MAXIMAL_VARS := CONFIG_SATELLITE_TLE=n CONFIG_SIG_TONES=n
 # What the hardware can do but this radio's driver or glue doesn't yet
+BOARD_NOT_WRITTEN += M17	# the vocoder task's stack (1.5 KB) is too small for Codec 2, whose decoder needs 3.9 KB
 BOARD_NOT_WRITTEN += BT_AUDIO	# where the module's microphone enters the radio's audio path isn't known
 BOARD_NOT_WRITTEN += HOTSPOT	# needs the voice frames on the MCU: the baseband's frame bypass isn't written
 BOARD_NOT_WRITTEN += HOTSPOT_SPLIT	# needs the hotspot (above)
