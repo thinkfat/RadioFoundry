@@ -221,3 +221,27 @@ channel, and the scan view confirmed it stayed off. The pair and selected side w
 
 Both passes delivered all 1,560 blocks with zero callback gaps over 30 ms, queue underruns, or producer
 timeouts. The fixed-channel decoder met the 20 ms deadline throughout the fixture.
+
+## Encoder loopback
+
+Build `705935b5` encoded the 104-frame PCM fixture on the radio and decoded its own frames, with the speaker off, TX
+blocked, and dual watch stopped on an FM channel. It then played the decoded PCM three times. Build `d24c4517` had
+restarted during the same test: the offline encoder kept the idle task from feeding the watchdog. `705935b5`
+waits 20 ms between frames, outside the measurements.
+
+| Measurement | Encoder | Decoder |
+|---|---:|---:|
+| Mean time per frame | 278.0 ms | 8.0 ms |
+| Longest time | 302.8 ms | 10.8 ms |
+| Frames at or above 20 ms | 102 | 0 |
+
+| Encoder stage | Mean per frame | Share |
+|---|---:|---:|
+| Pitch and voicing | 231.4 ms | 83% |
+| Windowing and LPC | 14.0 ms | 5% |
+| LSP search and packing | 32.6 ms | 12% |
+
+All three playbacks delivered 104 blocks with zero callback gaps over 30 ms or queue underruns. The benchmark task had
+1,444 bytes of stack free. The owner heard the playback and reported clear speech.
+
+These timings are for the floating-point encoder. It is too slow for real-time voice.
