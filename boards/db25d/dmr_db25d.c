@@ -50,12 +50,31 @@ static const int16_t copy_eq[8] = { -573, 1664, -6427, 27833, -7438, 1919, -463,
 const hal_baseband_t db25d_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 #endif
 
+#if HRC7000_AIR_PCM
+// M17 as samples through the FM modulator (modem-hrc7000.md 10.3). Not measured on this radio yet: the scale is what
+// the same chip gives elsewhere on calibrated modulation bytes, and no equalizer is set, so the band is M17's own need
+// and not a finding. P25 and NXDN keep the modem's physical layer
+#ifndef DB25D_M17_COUNTS
+#define DB25D_M17_COUNTS	1475
+#endif
+static const hal_baseband_t *tx_path(const air_profile_t *p)
+{
+	static const hal_baseband_t m17 = {
+		.tx_rate_hz = 24000, .tx_hi_hz = 3600, .tx_counts_per_khz = DB25D_M17_COUNTS,
+	};
+	return p->shape == AIR_SHAPE_RRC && p->shape_param == 50 ? &m17 : NULL;
+}
+#endif
+
 static const hrc_dmr_board_t dmr_board = {
 #if DB25D_DMR_TX
 	.burst = &rf_board, .tx_end = db25d_dmr_tx_end,
 #endif
 #if CONFIG_AIR
 	.copy = &db25d_copy,
+#endif
+#if HRC7000_AIR_PCM
+	.tx_path = tx_path,
 #endif
 };
 

@@ -43,5 +43,8 @@ MCU_DEFS   += -DSCAN_SETTLE_MS=35 -DRADIO_SCAN_DWELL_MS=110 -DRADIO_SCAN_FM_PROB
 # The hand mic's held * and # are Quick and Context, and the radio has no key lock (board.no_key_lock in board.c):
 # the UI builds those paths only for a board with this trait (hal/hal_traits.h)
 BOARD_HELD_STAR_QUICK := y
+# M17 as samples through the FM modulator (dmr_db25d.c tx_path): the modem's own pulse filter is not M17's. Not := :
+# the switch is known only after this file
+BOARD_AIR_PCM_TX = $(CONFIG_M17)
 # Switched off with a held power button (hal/hal_traits.h)
 BOARD_POWER_BUTTON := y

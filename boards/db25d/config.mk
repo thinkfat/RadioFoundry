@@ -49,6 +49,11 @@ DB25D_TX_CENTER ?=
 ifneq ($(DB25D_TX_CENTER),)
 MCU_DEFS += -DDB25D_TX_CENTER_OVERRIDE=$(DB25D_TX_CENTER)
 endif
+# M17's deviation (dmr_db25d.c tx_path): make BOARD=db25d DB25D_M17_COUNTS=n sets the modulator's counts per kHz for a bench
+# sweep. Unset: the default there
+ifneq ($(DB25D_M17_COUNTS),)
+MCU_DEFS += -DDB25D_M17_COUNTS=$(DB25D_M17_COUNTS)
+endif
 # APRS AFSK's tone level (radio_db25d.c, hardware-db25d.md 4.9): make BOARD=db25d DB25D_AFSK_AMP=n sets the PCM amplitude
 # per level step for a bench sweep. Unset: the bench-set default
 ifneq ($(DB25D_AFSK_AMP),)
