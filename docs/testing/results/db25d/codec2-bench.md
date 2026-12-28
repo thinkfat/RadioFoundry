@@ -74,3 +74,22 @@ PCM queue. The radio started on an idle FM channel with the RAM-only TX limit se
 All blocks reached the speaker path over 31.2 seconds of audio. The run failed the benchmark's requirement that each
 decode finish in under 20 ms. The queue absorbed the longer decodes for this fixture. Decode timings use elapsed
 time, which includes preemption by other tasks.
+
+## Task-switch profile
+
+Build `7ca035a0` timed the same fixture with the speaker off, then with the two-block PCM queue feeding the
+speaker. TX stayed blocked on the idle FM channel throughout both runs.
+
+| Measurement | Speaker off | Paced playback |
+|---|---:|---:|
+| Frames decoded | 104 | 1,560 |
+| Longest elapsed decode | 28.923 ms | 25.871 ms |
+| Time switched out during the longest decode | 21.628 ms | 18.133 ms |
+| Maximum time with the decoder task selected | 7.840 ms | 8.811 ms |
+| Frames with elapsed time at or above 20 ms | 1 | 94 |
+| Frames still at or above 20 ms after subtracting time switched out | 0 | 0 |
+
+All 1,560 PCM blocks reached the speaker path. The longest speaker callback interval was 20.213 ms, and there
+were no callback gaps over 30 ms, underruns in either queue, or producer timeouts. Task switches accounted
+for every 20 ms overrun in these runs. The remaining decode time includes interrupt service while the decoder
+task was selected. These runs used the benchmark task's low priority and an idle FM receiver.
