@@ -129,7 +129,7 @@ void radio_sm_set_settings(radio_sm_t *m, const radio_settings_t *s, uint32_t no
 	note('S');
 }
 void radio_sm_poll(radio_sm_t *m, uint32_t now_ms) {}
-// The modes' settings as each engine took them in ('p' P25, 'n' NXDN, 'y' YSF)
+// The modes' settings as each engine took them in ('p' P25, 'n' NXDN, 'y' YSF, 'm' M17)
 #if CONFIG_P25
 static radio_p25_settings_t got_p25;
 void radio_p25_set_settings(const radio_p25_settings_t *s) { got_p25 = *s; note('p'); }
@@ -137,6 +137,10 @@ void radio_p25_set_settings(const radio_p25_settings_t *s) { got_p25 = *s; note(
 #if CONFIG_NXDN
 static radio_nxdn_settings_t got_nxdn;
 void radio_nxdn_set_settings(const radio_nxdn_settings_t *s) { got_nxdn = *s; note('n'); }
+#endif
+#if CONFIG_M17
+static radio_m17_settings_t got_m17;
+void radio_m17_set_settings(const radio_m17_settings_t *s) { got_m17 = *s; note('m'); }
 #endif
 #if CONFIG_YSF
 static radio_ysf_settings_t got_ysf;
@@ -269,6 +273,19 @@ int main(void)
 	const char *ptt = strchr(order, 'T');
 	CHECK(ptt && strchr(order, 'p') && strchr(order, 'n') && strchr(order, 'y') && strchr(order, 'p') < ptt &&
 	      strchr(order, 'n') < ptt && strchr(order, 'y') < ptt);
+#endif
+#if CONFIG_M17
+	// The same for M17, the last of them
+	radio_m17_settings_t m17 = { .callsign = "N0CALL", .dst = "N1ABC", .rx_can = 3, .tx_can = 4 };
+
+	start();
+	fill();
+	radio_req_m17_settings(&m17);
+	q_len--;
+	radio_req_ptt(true);
+	run(RADIO_POLL_MS);
+	CHECK(memcmp(&got_m17, &m17, sizeof m17) == 0 && strchr(order, 'm') && strchr(order, 'T') &&
+	      strchr(order, 'm') < strchr(order, 'T'));
 #endif
 #if CONFIG_DMR_PRIVACY
 	// A key change behind a full queue, with an older one still queued: the radio ends on the newer key

@@ -238,7 +238,7 @@ static void publish(void)
 // radio_*_set_settings only copy and clamp, so they run under the lock straight from pending_*
 static void take(uint8_t bits)
 {
-	for (uint8_t bit = 1; (bits & pend) != 0 && bit <= PEND_PRIVACY; bit <<= 1) {
+	for (uint8_t bit = 1; (bits & pend) != 0 && bit != 0; bit <<= 1) {
 		if ((bits & pend & bit) == 0) {
 			continue;
 		}
