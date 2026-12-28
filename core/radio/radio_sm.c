@@ -11052,8 +11052,10 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #endif
 	sm->led_now = now_ms;
 	if (sm->led_timed || sm->deny_led || ptt_line_stuck()) {
+		debuglink_codec2_radio_phase(C2_RADIO_OUTPUT);
 		outputs(sm);	// as in radio_sm_tick: some paths below return before their outputs()
 	}
+	debuglink_codec2_radio_phase(C2_RADIO_RELOAD);
 	// codeplug_serial() before zone_edit_busy(): a zone write that moved indexes has its log entry by then
 	if ((sm->reload_pending || codeplug_serial() != sm->codeplug_serial || ZONES_MOVED(sm)) && !ZONE_WRITE_BUSY() &&
 	    !sm->hotspot && !BENCH_HELD(sm) && !sm->ptt && sm->view.state != RS_TX) {
@@ -11074,6 +11076,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		radio_aes_poll(&sm->view.ch, sm->own_id, now_ms);
 #endif
 #if CONFIG_BEEP
+	debuglink_codec2_radio_phase(C2_RADIO_BEEP);
 	bool shared = voice_streaming();
 	if (sm->beep_due != BEEP_NONE && (int32_t)(now_ms - sm->beep_due_ms) >= 0) {
 		uint8_t b = sm->beep_due;
@@ -11081,6 +11084,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		beep(sm, b);
 	}
 	beep_service(shared, now_ms);
+	debuglink_codec2_radio_phase(C2_RADIO_POLL);
 #endif
 #if CONFIG_VIBRATE
 	vibe_service(now_ms, board.power != NULL ? board.power->vibrate : NULL);
@@ -11098,7 +11102,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	host_audio_watch(sm, now_ms);
 #endif
 #if CONFIG_POSITION
+	debuglink_codec2_radio_phase(C2_RADIO_POSITION);
 	position_tick(now_ms);	// before APRS reads the position
+	debuglink_codec2_radio_phase(C2_RADIO_POLL);
 #endif
 #if CONFIG_APRS
 	debuglink_codec2_radio_phase(C2_RADIO_APRS);
@@ -11106,6 +11112,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
 	debuglink_codec2_radio_phase(C2_RADIO_POLL);
 #endif
+	debuglink_codec2_radio_phase(C2_RADIO_RETUNE);
 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
 	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
@@ -11121,11 +11128,14 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		}
 	}
 #if CONFIG_BATTERY_SAVE
+	debuglink_codec2_radio_phase(C2_RADIO_SAVE);
 	if (save_poll(sm, now_ms)) {
+		debuglink_codec2_radio_phase(C2_RADIO_OUTPUT);
 		outputs(sm);
 		return;
 	}
 #endif
+	debuglink_codec2_radio_phase(C2_RADIO_POLL);
 	// An APRS job has the channel receiver on its own frequency in FM: its carrier sense reads that receiver as is
 	bool own_rx = true;
 #if CONFIG_APRS_AFSK
@@ -11145,7 +11155,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 	else
 #endif
 	board.radio->status(&st);
-	debuglink_codec2_radio_phase(C2_RADIO_POLL);
+	debuglink_codec2_radio_phase(C2_RADIO_RSSI);
 #if CONFIG_AM_RX
 	if (sm->view.am && own_rx) {
 		st.tone_ok = true;	// no sub-audio in AM; the board gives the AM squelch value (hal_radio.h rx_am)
@@ -11186,6 +11196,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 		sm->rssi_published = sm->view.rssi_dbm;
 		changed(sm);
 	}
+	debuglink_codec2_radio_phase(C2_RADIO_RX);
 #if CONFIG_APRS_AFSK
 	if (sm->aprs_phase != APRS_RF_OFF) {
 		aprs_rf_service(sm, &st, now_ms);	// on the APRS frequency: no squelch, scan or time-out here
@@ -11376,6 +11387,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_SATELLITE_TLE
 	satellite_apply_pending(sm, now_ms);
 #endif
+	debuglink_codec2_radio_phase(C2_RADIO_OUTPUT);
 	outputs(sm);
 }
 

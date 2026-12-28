@@ -45,7 +45,7 @@ static uint32_t worst_frame, worst_spectrum_us, worst_harmonics_us, worst_synthe
 static uint32_t worst_off_cpu_us, max_on_cpu_us, late_on_cpu_frames;
 
 #ifdef RFOUNDRY_CODEC2_TASK_TRACE
-#define BENCH_TRACE_TASKS 24u
+#define BENCH_TRACE_TASKS 32u
 #define BENCH_TASK_NAME_BYTES 12u
 
 typedef struct {
@@ -71,6 +71,14 @@ static const char *const radio_phase_names[] = {
 	[C2_RADIO_AUDIO] = "radio.audio",
 	[C2_RADIO_APRS] = "radio.aprs",
 	[C2_RADIO_STATUS] = "radio.stat",
+	[C2_RADIO_RELOAD] = "radio.load",
+	[C2_RADIO_BEEP] = "radio.beep",
+	[C2_RADIO_POSITION] = "radio.pos",
+	[C2_RADIO_RETUNE] = "radio.tune",
+	[C2_RADIO_SAVE] = "radio.save",
+	[C2_RADIO_RSSI] = "radio.rssi",
+	[C2_RADIO_RX] = "radio.rx",
+	[C2_RADIO_OUTPUT] = "radio.out",
 };
 
 static void account_slice(const char *name, uint32_t elapsed)
