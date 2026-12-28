@@ -166,3 +166,21 @@ The status read accounted for 16.737 ms, APRS for 6.185 ms, the volume poll for 
 poll for 0.376 ms. The remainder includes several paths in the main poll that the trace does not yet
 distinguish. Both runs delivered all 1,560 blocks with zero callback gaps over 30 ms, queue underruns, or
 producer timeouts.
+
+## Receive-state processing
+
+Build `f5364e8a` split the main radio poll into smaller phases while keeping the channel, fixture, TX block,
+and task priorities from the previous test.
+
+| Measurement | Quiet link | Status polling |
+|---|---:|---:|
+| Longest elapsed decode | 17.399 ms | 23.041 ms |
+| Time switched out during the longest decode | 9.566 ms | 14.564 ms |
+| Receive-state phase during the longest decode | 5.557 ms | 8.863 ms |
+| Frames at or above 20 ms | 0 | 46 |
+| Frames still at or above 20 ms after subtracting time switched out | 0 | 0 |
+
+Receive-state processing accounted for 406.653 ms across the 46 late frames. This phase starts after the
+status and signal-level work and includes scan, roaming, and squelch. The hardware status read accounted
+for 29.776 ms across those frames. Both runs delivered all 1,560 blocks with zero callback gaps over 30 ms,
+queue underruns, or producer timeouts.
