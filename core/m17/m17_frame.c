@@ -182,6 +182,7 @@ void m17_stream_get(const uint8_t *hard, const int8_t *soft, m17_fec_work_t *w, 
 
 	memset(s->lich, 0, sizeof s->lich);
 	s->lich_ok = true;
+	s->lich_errs = 0;
 	for (unsigned n = 0; n < 4; n++) {
 		uint8_t *p = s->lich + n / 2 * 3;
 		uint32_t cw = 0;
@@ -189,8 +190,12 @@ void m17_stream_get(const uint8_t *hard, const int8_t *soft, m17_fec_work_t *w, 
 
 		for (int b = 0; b < 24; b++)
 			cw = cw << 1 | coded_get(hard, at++);
-		if (fec_golay24_decode(cw, &v) < 0)
+		int e = fec_golay24_decode(cw, &v);
+
+		if (e < 0)
 			s->lich_ok = false;
+		else
+			s->lich_errs = (uint8_t)(s->lich_errs + e);
 		if (n & 1) {
 			p[1] |= (uint8_t)(v >> 8);
 			p[2] = (uint8_t)v;

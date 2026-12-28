@@ -65,6 +65,7 @@ typedef struct {
 typedef struct {
 	uint8_t lich[M17_LICH_BYTES];
 	bool lich_ok;		// false: a Golay word was lost, lich is not to be used
+	uint8_t lich_errs;	// bits the Golay code corrected
 	uint16_t fn;		// M17_FN_LAST included
 	uint8_t data[M17_STREAM_BYTES];
 	int errs;		// bits the convolutional code corrected: nothing else tells a bad frame number or payload

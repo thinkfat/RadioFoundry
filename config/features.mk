@@ -335,7 +335,7 @@ CONFIG_NXDN_SCRAMBLER ?= $(CONFIG_NXDN)
 # the DMR voice path, as NXDN's does; VW's through the full-rate codec (core/mbe, core/imbe), P25's too and on with
 # either. Needs DMR
 CONFIG_YSF ?= $(CONFIG_DMR)
-# M17 (core/m17, docs/spec/m17.md): the frame coding so far. No receiver, transmitter or channel mode uses it yet, so it
+# M17 (core/m17, docs/spec/m17.md): frames, callsigns and calls so far. No modem or channel mode uses it yet, so it
 # is off everywhere and does not turn AIR on (that needs a mode with an engine); the host tests build it
 CONFIG_M17 ?= n
 # Derived, never set by hand (a command line or a board's config.mk that sets one stops the build): AIR the air
