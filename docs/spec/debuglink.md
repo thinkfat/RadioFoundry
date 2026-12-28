@@ -697,12 +697,14 @@ semantics in the table are the HR_C6000's.
 | 13 PIN_SCAN | ms u16 (at most 2000) | n u8, n x changed-pin mask u16 (GPIOA, GPIOB, ...). Samples every GPIO input register back to back for ms; output pins read their own level, so two scans (a clock off, then on) are diffed. Blocks the debug link for the time |
 | 14 PIN_PWM | top u16 (at least 15), tone Hz u16 (0 = off), amplitude per mille u16 | carrier Hz u32 (0: not running). PWM audio on the spare output: a carrier of top + 1 counts of 72 MHz (the beep PWM timer channel), its duty a sine around 50 % rewritten each carrier period by DMA (DMA2 stream 2) from a table of whole tone periods |
 
-| 15 CODEC2_START | mode u8 (0 decode and time, 1 play the decoded PCM) | none. Requires an idle radio and the RAM-only TX limit set to block |
-| 16 CODEC2_RESULT | none | state u8 (0 idle, 1 decoding, 2 playing, 3 done, 4 failed), then twelve u32 fields. Frames decoded, minimum, maximum and total decode time (µs), frames at or above 20 ms, task stack free at its deepest point (bytes), blocks handed to the speaker path, callback gaps over 30 ms, longest callback interval (µs), and total microseconds in LPC spectrum, harmonic preparation and waveform synthesis. The counters are returned after the operation finishes |
+| 15 CODEC2_START | mode u8 (0 decode and time, 1 play the decoded PCM, 2 decode during playback). Mode 2 takes one more u8 for the repeat count, 1–30 | none. Requires an idle radio and the RAM-only TX limit set to block |
+| 16 CODEC2_RESULT | none | state u8 (0 idle, 1 decoding, 2 playing, 3 done, 4 failed), then fourteen u32 fields. Frames decoded, minimum, maximum and total decode time (µs), frames at or above 20 ms, task stack free at its deepest point (bytes), blocks handed to the speaker path, callback gaps over 30 ms, longest callback interval (µs), and total microseconds in LPC spectrum, harmonic preparation and waveform synthesis, then PCM queue underruns and producer timeouts waiting for queue space. Older builds omit the last two fields or all five fields after the longest callback interval. The counters are returned after the operation finishes |
 
 The Codec 2 operations are available on an audio-probe build with `CODEC2_BENCH_FRAMES` pointing to 1–104 raw
 eight-byte Codec 2 3200 frames. The benchmark times decoding on its own task with the speaker off. A second command
-plays that PCM at 8 kHz, keeping codec time and speaker callback timing separate. See [Codec 2 3200](codec2-3200.md).
+plays that PCM at 8 kHz, keeping codec time and speaker callback timing separate. Live playback repeats the fixture
+with continuous decoder state. It primes a two-block PCM queue and lets the speaker callback pace the producer.
+After live playback, run mode 0 again to prepare PCM for mode 1. See [Codec 2 3200](codec2-3200.md).
 
 WATCH polls the flag register about once a millisecond, counts each flag in the mask that it finds set and clears it
 by writing it to the clear register, and counts the changes of the two-byte RAM word at the address. It blocks the

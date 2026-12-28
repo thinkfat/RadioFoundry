@@ -216,6 +216,8 @@ AUDIO_PROBE = 0x10
 (PROBE_STATUS, PROBE_REG_READ, PROBE_REG_WRITE, PROBE_START, PROBE_STOP, PROBE_SAMPLES, PROBE_RAM_READ,
  PROBE_RAM_WRITE, PROBE_WATCH, PROBE_MUSIC, PROBE_MOD, PROBE_RAMFEED, PROBE_PIN_TONE, PROBE_PIN_SCAN, PROBE_PIN_PWM) = range(15)
 PROBE_CODEC2_START, PROBE_CODEC2_RESULT = 15, 16
+PROBE_CODEC2_LIVE = 2
+PROBE_CODEC2_MAX_REPEATS = 30
 PROBE_RAM_CHUNK = 56          # bytes per RAM_WRITE request (request payload 64: op, page, address, data)
 PROBE_RAM_READ_MAX = 1000
 PROBE_NO_RAM = 0xFFFF
@@ -693,13 +695,31 @@ class DebugLink:
     def probe_codec2_start(self, play=False):
         self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_START, int(play))))
 
+    def probe_codec2_live(self, repeats):
+        if not 1 <= repeats <= PROBE_CODEC2_MAX_REPEATS:
+            raise DebugLinkError(f"Codec 2 repeats must be between 1 and {PROBE_CODEC2_MAX_REPEATS}")
+        self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_LIVE, repeats)))
+
     def probe_codec2_result(self):
         _, data = self.request(AUDIO_PROBE, bytes((PROBE_CODEC2_RESULT,)))
         fields = ("state", "frames", "min_us", "max_us", "total_us", "late_frames", "stack_free",
-                  "played_frames", "callback_gaps", "max_callback_us", "spectrum_us", "harmonics_us", "synthesis_us")
-        fmt = "<B9I" if len(data) == 37 else "<B12I"
-        values = struct.unpack(fmt, data)
+                  "played_frames", "callback_gaps", "max_callback_us", "spectrum_us", "harmonics_us", "synthesis_us",
+                  "pcm_underruns", "queue_timeouts")
+        formats = {37: "<B9I", 49: "<B12I", 57: "<B14I"}
+        if len(data) not in formats:
+            raise DebugLinkError(f"Unexpected Codec 2 benchmark result size ({len(data)} bytes)")
+        values = struct.unpack(formats[len(data)], data)
         return dict(zip(fields[:len(values)], values, strict=True))
+
+    def probe_codec2_wait(self, repeats):
+        # At most 104 frames of 20 ms per repeat, plus setup and drain time.
+        deadline = time.monotonic() + 3 + repeats * 2.08
+        while time.monotonic() < deadline:
+            result = self.probe_codec2_result()
+            if result["state"] in (3, 4):
+                return result
+            time.sleep(0.25)
+        raise DebugLinkError("Codec 2 benchmark did not finish in time")
 
     def probe_status(self):
         """Levels of the last PCM block on both I2S channels (peak, RMS and peak since start, full scale 32767)."""
@@ -2987,6 +3007,15 @@ def cmd_aprobe(link, a):
     elif a.op == "stop":
         link.probe_stop()
         print("probe stream stopped")
+    elif a.op == "codec2-live":
+        if len(args) > 1:
+            raise SystemExit("aprobe codec2-live [REPEATS]")
+        repeats = num(args[0]) if args else 1
+        link.probe_codec2_live(repeats)
+        result = link.probe_codec2_wait(repeats)
+        print(json.dumps(result, indent=2))
+        return int(result["state"] != 3 or result["played_frames"] != result["frames"]
+                   or any(result[k] for k in ("late_frames", "callback_gaps", "pcm_underruns", "queue_timeouts")))
     elif a.op == "samples":
         blocks, left, right = link.probe_samples()
         print(f"block {blocks}: left ~{tone_estimate(left):.0f} Hz peak {max(map(abs, left))}, "
@@ -3715,6 +3744,24 @@ def self_test():
         refused = True
     check(refused, "detour steps: no SoC register")
     check(detour_steps(["radio power -2"]) == [(RADIO, bytes([OP_POWER, 0xFE]))], "detour steps: a power step")
+    class FakeCodec2Probe(DebugLink):
+        def __init__(self):
+            self.payload = None
+            self.result = b""
+
+        def request(self, cmd, payload=b""):
+            self.payload = (cmd, payload)
+            return ST_OK, self.result
+
+    probe = FakeCodec2Probe()
+    probe.probe_codec2_live(10)
+    check(probe.payload == (AUDIO_PROBE, bytes((PROBE_CODEC2_START, PROBE_CODEC2_LIVE, 10))),
+          "Codec 2 live request includes the repeat count")
+    for count, last_field in ((9, "max_callback_us"), (12, "synthesis_us"), (14, "queue_timeouts")):
+        probe.result = struct.pack(f"<B{count}I", 3, *range(1, count + 1))
+        result = probe.probe_codec2_wait(1)
+        check(result["state"] == 3 and result[last_field] == count and len(result) == count + 1,
+              f"Codec 2 result with {count} counters")
     print("rfoundry_debug self-test:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 
@@ -3906,7 +3953,7 @@ def main(argv=None):
     p.add_argument("--out", help="dump directory outside any git tree (required for dump and claim)")
     p = sub.add_parser("aprobe", help="audio probe: chip registers and PCM levels (CONFIG_BENCH_DIAG builds)")
     p.add_argument("op", choices=["status", "reg", "wreg", "start", "stop", "samples", "ram", "wram", "watch", "music",
-                                     "mod"])
+                                     "mod", "codec2-live"])
     p.add_argument("args", nargs="*")
     p.add_argument("-o", "--output", help="samples: also write the block as raw 16-bit stereo; ram: the bytes")
     p = sub.add_parser("detour", help="temporary changes the radio reverts by itself (debuglink.md 7.4)")

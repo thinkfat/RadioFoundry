@@ -176,6 +176,10 @@ enum {
 #define DL_PROBE_OP_REG_WRITE	2u
 #define DL_PROBE_OP_CODEC2_START	15u
 #define DL_PROBE_OP_CODEC2_RESULT	16u
+#define DL_PROBE_CODEC2_TIMING		0u
+#define DL_PROBE_CODEC2_PLAYBACK		1u
+#define DL_PROBE_CODEC2_LIVE		2u
+#define DL_PROBE_CODEC2_MAX_REPEATS	30u
 
 // DL_CMD_RX2 operations (first payload byte; docs/spec/debuglink.md 3.22). The token is u32 little endian
 enum {

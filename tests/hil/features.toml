@@ -695,3 +695,7 @@ spec = "docs/spec/fota.md"
 [feature.audio_probe]
 switch = "AUDIO_PROBE"
 spec = "docs/spec/usb-audio.md"
+
+[feature.codec2_bench]
+switch = "AUDIO_PROBE"
+spec = "docs/spec/codec2-3200.md"
