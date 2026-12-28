@@ -207,6 +207,9 @@ codec2TestReference: codec2Test.c $(CODEC2) $(CODEC2_HEADERS)
 TESTS   += m17Test
 m17Test: m17Test.c $(wildcard $(CORE)/m17/*) $(CORE)/air/air_syms.h $(CORE)/fec/conv.c $(CORE)/fec/golay.c
 	$(CC) $(CFLAGS) -Wshadow -o $@ m17Test.c $(CORE)/fec/conv.c $(CORE)/fec/golay.c
+TESTS   += m17AddrTest
+m17AddrTest: m17AddrTest.c $(CORE)/m17/m17_addr.c $(CORE)/m17/m17_addr.h $(CORE)/m17/m17.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ m17AddrTest.c $(CORE)/m17/m17_addr.c
 
 # The MBE synthesis core and the full-rate voice decoder on it (core/mbe), against golden vectors
 MBE2400 := $(wildcard $(CORE)/mbe/mbe2400*.c)
@@ -356,6 +359,7 @@ run: $(TESTS)
 	./codec2Test
 	./codec2TestReference
 	./m17Test
+	./m17AddrTest
 	./mbeTest > mbeTest.out || { cat mbeTest.out; exit 1; }; tail -1 mbeTest.out
 	./imbeEncTest > imbeEncTest.out || { cat imbeEncTest.out; exit 1; }; tail -1 imbeEncTest.out
 	./mbe2400Test > mbe2400Test.out || { cat mbe2400Test.out; exit 1; }; tail -1 mbe2400Test.out
