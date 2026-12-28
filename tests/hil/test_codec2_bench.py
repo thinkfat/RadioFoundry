@@ -11,10 +11,10 @@ from rfoundry_hil import skip
 @pytest.mark.feature("codec2_bench", optional=True)
 @pytest.mark.manual
 def test_codec2_live_playback(radio):
-    core = radio.core()
-    if core["state"] != "idle" or core["mode"] != "fm":
-        skip("state", "select a quiet FM channel for Codec 2 playback")
-    assert core["txlim"] == "block"
+    view = radio.view(["core", "features"])
+    if view["state"] != "idle" or view["mode"] != "fm" or view.get("scan", "off") != "off":
+        skip("state", "select a quiet FM channel and turn off scan and dual watch for Codec 2 playback")
+    assert view["txlim"] == "block"
     link = radio.link
 
     try:
