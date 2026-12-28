@@ -27,8 +27,8 @@
 #include "hal_baseband.h"
 #include "hal_traits.h"
 
-// P25 and NXDN transmit as samples through the FM transmit buffers (10.3), on a board that gives the measured path
-#define HRC7000_AIR_PCM		(CONFIG_AIR && RFOUNDRY_AIR_PCM_TX && (CONFIG_P25 || CONFIG_NXDN))
+// P25, NXDN and M17 transmit as samples through the FM transmit buffers (10.3), on a board that gives the measured path
+#define HRC7000_AIR_PCM		(CONFIG_AIR && RFOUNDRY_AIR_PCM_TX && (CONFIG_P25 || CONFIG_NXDN || CONFIG_M17))
 
 #if CONFIG_AIR
 #include "air/air_softmodem.h"
@@ -161,8 +161,8 @@ typedef struct hrc7000_air {
 } __attribute__((may_alias)) hrc7000_air_t;
 
 // Pure: what the chip can do with a profile, transmit side (AIR_FIT_TX and its qualifiers); the receive side is the
-// soft modem's on the tap (air_softmodem_rx_fit)
-uint32_t hrc7000_air_tx_fit(const air_profile_t *p);
+// soft modem's on the tap (air_softmodem_rx_fit). path: the board's sample path for it (tx_path's answer), NULL none
+uint32_t hrc7000_air_tx_fit(const air_profile_t *p, const hal_baseband_t *path);
 // Pure: RF_MOD_BIAS for a profile from the board's DMR value: both modulation bytes scaled by dev_outer_hz /
 // HRC7000_AIR_DMR_DEV_HZ (deviation is linear in them, 10.2), the bias bits kept
 uint32_t hrc7000_air_mod_bias(const air_profile_t *p, uint32_t dmr_mod_bias);

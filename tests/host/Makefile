@@ -1797,7 +1797,7 @@ hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
 TESTS   += hrc7000AirTest hrc7000AirPcmTest
 # The shaped transmit of 10.3 (BOARD_AIR_PCM_TX) off, then on with the real pulse filter
 hrc7000AirTest: CFLAGS += -DRFOUNDRY_AIR_PCM_TX=0
-hrc7000AirPcmTest: CFLAGS += -DRFOUNDRY_AIR_PCM_TX=1
+hrc7000AirPcmTest: CFLAGS += -DRFOUNDRY_AIR_PCM_TX=1 -DCONFIG_M17=1
 hrc7000AirPcmTest: $(CORE)/air/air_softmodem_tx.c
 hrc7000AirTest hrc7000AirPcmTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ $(filter %/air_softmodem_tx.c,$^) hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \

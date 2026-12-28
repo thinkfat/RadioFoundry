@@ -51,11 +51,19 @@ static AIR_ISR void notify(hrc7000_air_t *a) { if (a->ops->notify != NULL) a->op
 // --- Pure ---
 
 #if HRC7000_AIR_PCM
-// P25 and NXDN: the profiles the boards' sample paths are measured for. YSF keeps the physical layer, whose pulse is
+// P25, NXDN and M17: the profiles a board may give a sample path for. YSF keeps the physical layer, whose pulse is
 // its own (root raised cosine, 0.2)
 static bool pcm_profile(const air_profile_t *p)
 {
-	if (p->timing != AIR_TIMING_CONTINUOUS || p->levels != 4 || p->shape_param != 20) {
+	if (p->timing != AIR_TIMING_CONTINUOUS || p->levels != 4) {
+		return false;
+	}
+#if CONFIG_M17
+	if (p->shape == AIR_SHAPE_RRC && p->shape_param == 50) {
+		return !p->shaper && p->sym_rate == 4800 && p->dev_outer_hz == 2400;
+	}
+#endif
+	if (p->shape_param != 20) {
 		return false;
 	}
 	if (p->shape == AIR_SHAPE_C4FM && !p->shaper) {
@@ -67,12 +75,14 @@ static bool pcm_profile(const air_profile_t *p)
 }
 #endif
 
-uint32_t hrc7000_air_tx_fit(const air_profile_t *p)
+uint32_t hrc7000_air_tx_fit(const air_profile_t *p, const hal_baseband_t *path)
 {
 #if HRC7000_AIR_PCM
-	if (pcm_profile(p)) {
+	if (path != NULL && pcm_profile(p) && air_softmodem_tx_filter_fit(p, path) != 0) {
 		return AIR_FIT_TX;	// the profile's own pulse at its own rate
 	}
+#else
+	(void)path;
 #endif
 	if (p->timing != AIR_TIMING_CONTINUOUS || (p->levels != 2 && p->levels != 4)) {
 		return 0;	// the chip keys slot by slot only as the DMR engine; its own slot clock is not the profile's
@@ -285,7 +295,7 @@ static AIR_ISR void write_half(hrc7000_air_t *a, const air_tx_chunk_t *c)
 }
 
 #if HRC7000_AIR_PCM
-// --- Shaped transmit (10.3): P25 and NXDN as samples through the FM transmit buffers ---
+// --- Shaped transmit (10.3): P25, NXDN and M17 as samples through the FM transmit buffers ---
 
 // The chip plays two 32 ms halves of TX RAM in turn, high byte first like the FM receive copy, and raises system
 // interrupt bit 15 when it takes up the next one. The interrupt only hands the free half on; the modem task fills it

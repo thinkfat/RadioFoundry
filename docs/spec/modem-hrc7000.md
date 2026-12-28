@@ -1258,12 +1258,12 @@ every shape but RRC 0.2 is `AIR_FIT_SHAPE_APPROX`.
 The chip's DMR pulse is not the pulse of P25 or NXDN, and at 2400 symbols/s it sends each symbol twice. Scaling the
 modulation bytes corrects the level only: the interference between neighboring symbols stays, and the outer deviation
 comes out differently for each mode. A board with a measured sample path (`BOARD_AIR_PCM_TX`, `hrc_dmr_board_t.tx_path`)
-sends P25 and NXDN as samples through the FM modulator instead. Everything else keeps the path of 10.2: DMR the slot
-engine, YSF the physical layer, whose pulse is its own, and any profile the board gives no path for.
+sends P25, NXDN and M17 as samples through the FM modulator instead. Everything else keeps the path of 10.2: DMR the slot
+engine, YSF the physical layer, whose pulse is its own, and any profile the board gives no path for. A board may answer for some of them only.
 
 | Step | What happens |
 |---|---|
-| Filter | The soft modem's transmit filter (`air_softmodem_tx_filter_open`) at 24 kHz, 5 or 10 samples a symbol, the board's inverse of its transmit response folded into the pulse table once at `tx_begin`. Every third sample goes to the chip (8 kHz): the pulses end below 3 kHz |
+| Filter | The soft modem's transmit filter (`air_softmodem_tx_filter_open`) at 24 kHz, 5 or 10 samples a symbol, the board's inverse of its transmit response folded into the pulse table once at `tx_begin`. Every third sample goes to the chip (8 kHz): the pulses of P25 and NXDN end below 3 kHz, M17's at 3.6 kHz, just under half that rate |
 | Chip | WORK_MODE 0x80, AUDIO_CONTROL b0 (the modulator plays TX RAM), FM_BANDWIDTH 0 (no pre-emphasis, no band-pass), FM_DEV_COEF 0x0F0A25, FM_MOD b4:0 off, FM_PTT 1. The modulation bytes stay as the board wrote them, so its deviation calibration applies |
 | Buffers | Two halves of 256 samples (32 ms) from TX RAM 0x30, signed 16 bit, high byte first. SYS_INTERP b15 comes each time the chip takes up a half; FM_ADDR_SW b1:0 (1 or 2) names the free one |
 | Key | The first interrupt can be the chip's initial request. The RF is keyed at the first one 32 ms after another with the other half named. One idle half goes out before the first chunk |

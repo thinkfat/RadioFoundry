@@ -602,7 +602,11 @@ HRC_FLASHFUNC static void air_event(const air_event_t *ev, void *ctx)
 
 HRC_FLASHFUNC static uint32_t air_fit(const air_profile_t *p)
 {
-	uint32_t f = air_softmodem_rx_fit(p, copy()) | hrc7000_air_tx_fit(p);
+	const hal_baseband_t *path = NULL;
+#if HRC7000_AIR_PCM
+	path = brd != NULL && brd->tx_path != NULL ? brd->tx_path(p) : NULL;
+#endif
+	uint32_t f = air_softmodem_rx_fit(p, copy()) | hrc7000_air_tx_fit(p, path);
 	// Untested until the board says its receive and transmit were checked on air (modem-hrc7000.md 10.4)
 	return f != 0 && (brd == NULL || !brd->air_verified) ? f | AIR_FIT_UNTESTED : f;
 }

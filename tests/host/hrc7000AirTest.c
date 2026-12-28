@@ -62,6 +62,9 @@ static void op_pa_arm(void *ctx) { pa_arms++; }
 #if HRC7000_AIR_PCM
 static bool poll_before_start;
 static const hal_baseband_t *pcm_path(const air_profile_t *p);
+#define TX_PATH(p)	pcm_path(p)
+#else
+#define TX_PATH(p)	NULL
 #endif
 static uint32_t op_now(void *ctx)
 {
@@ -327,19 +330,19 @@ static void test_pure(void)
 {
 	air_profile_t p = { .sym_rate = 4800, .levels = 4, .shape = AIR_SHAPE_RRC, .shape_param = 20,
 			    .dev_outer_hz = 1944, .timing = AIR_TIMING_CONTINUOUS };
-	CHECK(hrc7000_air_tx_fit(&p) == AIR_FIT_TX);
+	CHECK(hrc7000_air_tx_fit(&p, TX_PATH(&p)) == AIR_FIT_TX);
 	p.shape = AIR_SHAPE_C4FM;
-	CHECK(hrc7000_air_tx_fit(&p) == (AIR_FIT_TX | AIR_FIT_SHAPE_APPROX));
+	CHECK(hrc7000_air_tx_fit(&p, TX_PATH(&p)) == (AIR_FIT_TX | AIR_FIT_SHAPE_APPROX));
 	p.sym_rate = 2400;
-	CHECK(hrc7000_air_tx_fit(&p) == (AIR_FIT_TX | AIR_FIT_SHAPE_APPROX | AIR_FIT_RATE_DOUBLED));
+	CHECK(hrc7000_air_tx_fit(&p, TX_PATH(&p)) == (AIR_FIT_TX | AIR_FIT_SHAPE_APPROX | AIR_FIT_RATE_DOUBLED));
 	p.sym_rate = 1200;
-	CHECK(hrc7000_air_tx_fit(&p) == 0);
+	CHECK(hrc7000_air_tx_fit(&p, TX_PATH(&p)) == 0);
 	p.sym_rate = 4800;
 	p.timing = AIR_TIMING_TDMA;
-	CHECK(hrc7000_air_tx_fit(&p) == 0);
+	CHECK(hrc7000_air_tx_fit(&p, TX_PATH(&p)) == 0);
 	p.timing = AIR_TIMING_CONTINUOUS;
 	p.dev_outer_hz = 7000;
-	CHECK((hrc7000_air_tx_fit(&p) & AIR_FIT_DEV_APPROX) != 0);
+	CHECK((hrc7000_air_tx_fit(&p, TX_PATH(&p)) & AIR_FIT_DEV_APPROX) != 0);
 
 	// Deviation is linear in the modulation bytes: both scaled, the bias half kept
 	p.dev_outer_hz = HRC7000_AIR_DMR_DEV_HZ;
@@ -972,7 +975,7 @@ static void test_pcm(void)
 	// Poll just before the start time is recorded. The old time belongs to a previous session.
 	setup();
 	now = 372000000u;
-	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof, TX_PATH(&prof)), on_event, NULL));
 	air_tx_chunk_t first = chunk(0, 144, 0);
 	CHECK(hrc7000_air_tx_queue(A, &first));
 	poll_before_start = true;
@@ -983,16 +986,20 @@ static void test_pcm(void)
 	CHECK(!rf_state && REG(C7_FM_PTT) == 0);
 	hrc7000_air_close(A, true);
 
-	for (unsigned mode = 0; mode < 3; mode++) {
+	for (unsigned mode = 0; mode < 4; mode++) {
 		setup();
 		if (mode) {
 			prof.shape = AIR_SHAPE_RRC;
-			prof.shaper = 1;
+			prof.shaper = mode < 3;
+			prof.shape_param = mode == 3 ? 50 : 20;	// M17
 			prof.sym_rate = mode == 1 ? 2400 : 4800;
 			prof.dev_outer_hz = mode == 1 ? 1050 : 2400;
 		}
-		uint32_t fit = hrc7000_air_tx_fit(&prof);
+		uint32_t fit = hrc7000_air_tx_fit(&prof, TX_PATH(&prof));
 		CHECK(fit == AIR_FIT_TX);
+		// Without a path the chip sends its own pulse, and the fit says so (NXDN and P25 too)
+		CHECK((hrc7000_air_tx_fit(&prof, NULL) & (AIR_FIT_TX | AIR_FIT_SHAPE_APPROX)) ==
+		      (AIR_FIT_TX | (mode == 2 ? 0u : AIR_FIT_SHAPE_APPROX)));
 		CHECK(hrc7000_air_open(A, &prof, fit, on_event, NULL));
 		air_tx_chunk_t c[] = { chunk(0, 144, 0), chunk(1, 144, 0), chunk(2, 144, 0), chunk(3, 51, AIR_TX_LAST) };
 		for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c[j]));
@@ -1056,7 +1063,7 @@ static void test_pcm(void)
 	// Short header. A 32 ms fill consumes more than 144 symbols at 4800 baud. A refill event
 	// during the lead must let the framer top up before the first half with payload.
 	setup();
-	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof, TX_PATH(&prof)), on_event, NULL));
 	air_tx_chunk_t header = chunk(0, 144, 0), next = chunk(1, 144, AIR_TX_LAST);
 	CHECK(hrc7000_air_tx_queue(A, &header) && hrc7000_air_tx_begin(A));
 	pcm_request(1, true);
@@ -1070,7 +1077,7 @@ static void test_pcm(void)
 	// A clock that never runs, halves out of turn, an abort, a mode change: the PA goes off, the chip's set-up comes back
 	for (int error = 0; error < 7; error++) {
 		setup();
-		CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+		CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof, TX_PATH(&prof)), on_event, NULL));
 		air_tx_chunk_t c = chunk(0, 144, 0);
 		CHECK(hrc7000_air_tx_queue(A, &c) && hrc7000_air_tx_begin(A));
 		if (error != 1) pcm_request(2, true);
@@ -1094,7 +1101,7 @@ static void test_pcm(void)
 static void test_pcm_late(void)
 {
 	setup();
-	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof, TX_PATH(&prof)), on_event, NULL));
 	air_tx_chunk_t c[] = { chunk(0, 144, 0), chunk(1, 144, 0), chunk(2, 144, 0), chunk(3, 144, AIR_TX_LAST) };
 	for (int j = 0; j < 4; j++) CHECK(hrc7000_air_tx_queue(A, &c[j]));
 	CHECK(hrc7000_air_tx_begin(A));
@@ -1120,7 +1127,7 @@ static void test_pcm_late(void)
 	// Another task ends the transmission while the modem task is filling a half: the receive copy leaves the memory
 	// alone until it is out, and the receiver starts over after it
 	setup();
-	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof) | AIR_FIT_RX, on_event, NULL));
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof, TX_PATH(&prof)) | AIR_FIT_RX, on_event, NULL));
 	CHECK(hrc7000_air_tx_queue(A, &c[0]) && hrc7000_air_tx_begin(A));
 	pcm_request(2, true);
 	pcm_request(1, true);
@@ -1140,7 +1147,7 @@ static void test_pcm_late(void)
 	// No path from the board for this profile or channel: the physical layer sends it
 	setup();
 	A->tx_path = NULL;
-	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof), on_event, NULL));
+	CHECK(hrc7000_air_open(A, &prof, hrc7000_air_tx_fit(&prof, TX_PATH(&prof)), on_event, NULL));
 	CHECK(hrc7000_air_tx_queue(A, &c[0]) && hrc7000_air_tx_begin(A));
 	CHECK(REG(C7_WORK_MODE) == C7_WORK_MODE_PHY && !A->pcm_on);
 	hrc7000_air_close(A, true);
