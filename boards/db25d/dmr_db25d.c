@@ -51,9 +51,9 @@ const hal_baseband_t db25d_copy = HRC_BASEBAND(3200u, copy_eq, 8, 3);
 #endif
 
 #if HRC7000_AIR_PCM
-// M17 as samples through the FM modulator (modem-hrc7000.md 10.3). Not measured on this radio yet: the scale is what
-// the same chip gives elsewhere on calibrated modulation bytes, and no equalizer is set, so the band is M17's own need
-// and not a finding. P25 and NXDN keep the modem's physical layer
+// M17 as samples through the FM modulator (modem-hrc7000.md 10.3), measured at 433.5 MHz (hardware-db25d.md 4.11): the
+// scale is right to 0.2 % where the path is flat, up to 2.4 kHz. It rolls off above that; undoing it would remove little
+// of the symbol error, so there is no equalizer. P25 and NXDN keep the modem's physical layer
 #ifndef DB25D_M17_COUNTS
 #define DB25D_M17_COUNTS	1475
 #endif

@@ -787,6 +787,22 @@ step 8 up, where frames failed. With it the peak stayed at 15900-18500 at steps 
 decoded with no FCS error (`tests/hil/test_aprs.py` receive tests: a position, with the speaker muted, and a third-party
 message). Not checked: how FM on the APRS channel sounds through the line out against the main chip's own path.
 
+### 4.11 M17 transmit
+
+M17 goes out as samples through the modem's FM modulator ([modem-hrc7000.md](modem-hrc7000.md) 10.3, `tx_path` in
+`dmr_db25d.c`). Measured from I/Q recordings of two 5 s transmissions at 433.5 MHz, lowest power, into a dummy load
+(2026-12-28):
+
+| What | Result |
+|---|---|
+| Decoding | the link setup frame and all 132 stream frames of each, no symbol error (this tree's own call receiver on hard decisions) |
+| Deviation | 802 Hz per level where the path is flat (M17: 800); the tones at the symbol centers read 768 and 2353 Hz |
+| Response against M17's pulse | within 0.5 dB to 2.4 kHz, -3 dB at 2.8 kHz, -8 dB at 3.2 kHz, -14 dB at 3.5 kHz; no delay error |
+| Symbol error | 0.13 to 0.16 rms where the outer level is 3. The response accounts for 0.06 of it, so there is no equalizer |
+| Voice encoder | in the audio task beside the modem: no frame dropped, no underrun, 4.4 KB of the task's stack free |
+
+VHF, higher power and receive are unmeasured.
+
 ## 5. Display
 
 | Item | Finding |
