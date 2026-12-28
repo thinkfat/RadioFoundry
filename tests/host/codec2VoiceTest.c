@@ -7,6 +7,7 @@
 #include <string.h>
 
 #include "codec2/codec2_voice.h"
+#include "dsp/miclimit.h"
 
 static int failures, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -91,6 +92,55 @@ static void test_hold(void)
 	imbeVoiceEnd();
 }
 
+// The codec's own gain on top of the mic gain, the start muted, and what was encoded before the operator let go
+static void test_mic_and_last(void)
+{
+	int16_t mic[CODEC2_3200_SAMPLES], spk[CODEC2_3200_SAMPLES], loud[CODEC2_3200_SAMPLES];
+	uint8_t f[CODEC2_3200_BYTES], want[8][CODEC2_3200_BYTES];
+	miclimit_t lim;
+	imbe_voice_stats_t s;
+
+	imbeVoiceSetMicGainQ8(miclimit_db_q8(6));
+	codec2_voice_begin(&mem, 2, IMBE_VOICE_TX_QUEUE);
+	imbeVoiceTxHold(4);
+	imbeVoiceTxMic(miclimit_db_q8(6), 2);
+	for (unsigned over = 0; over < 2; over++) {
+		const uint16_t gain = (uint16_t)(511u * 511u / 256u);	// 6 dB twice
+
+		codec2_3200_encoder_reset(&enc);
+		miclimit_reset(&lim, gain);
+		imbeVoiceTx(true);
+		for (unsigned k = 0; k < 3; k++) {
+			mic_block(mic, 0);
+			memset(loud, 0, sizeof loud);
+			if (k >= 2)
+				miclimit_block(&lim, gain, mic, loud, CODEC2_3200_SAMPLES);
+			codec2_3200_encode(&enc, loud, want[k]);
+			imbeVoiceAudioBlock(mic, spk, NULL);
+			CHECK(!imbeVoiceTxNext(f), "handed out under the hold");
+		}
+		// Asked for before the end is known to the voice path (over 0), or after
+		for (unsigned k = 0; k < 3; k++) {
+			if (k == over)
+				imbeVoiceTx(false);
+			CHECK(imbeVoiceTxLast(f) && !memcmp(f, want[k], sizeof f), "over %u, frame %u at the end", over, k);
+		}
+		CHECK(!imbeVoiceTxLast(f) && !imbeVoiceTxNext(f), "a frame too many");
+	}
+	imbeVoiceGetStats(&s);
+	CHECK(s.tx_mic_peak > 15000 && s.tx_mic_peak <= MICLIMIT_CEILING, "peak %u of 4000 x 4", (unsigned)s.tx_mic_peak);
+	// The gain and the mute are this codec's only: the next begin has neither
+	codec2_voice_begin(&mem, 2, IMBE_VOICE_TX_QUEUE);
+	imbeVoiceResetStats();
+	imbeVoiceTx(true);
+	imbeVoiceAudioBlock(mic, spk, NULL);
+	imbeVoiceGetStats(&s);
+	CHECK(s.tx_mic_peak > 7000 && s.tx_mic_peak < 8500, "peak %u of 4000 x 2", (unsigned)s.tx_mic_peak);
+	imbeVoiceTx(false);
+	imbeVoiceEnd();
+	imbeVoiceSetMicGainQ8(MICLIMIT_UNITY);
+}
+
 static void test_rx(void)
 {
 	int16_t mic[CODEC2_3200_SAMPLES] = { 0 }, spk[CODEC2_3200_SAMPLES], want[CODEC2_3200_SAMPLES];
@@ -149,6 +199,7 @@ int main(void)
 	imbeVoiceInit(&audio);
 	test_tx();
 	test_hold();
+	test_mic_and_last();
 	test_rx();
 	printf("codec2VoiceTest: %d checks, %d failed; %zu bytes\n", checks, failures, sizeof mem);
 	return failures != 0;

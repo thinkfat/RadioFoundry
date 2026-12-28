@@ -5,6 +5,7 @@
 #if CONFIG_M17	// the whole file
 #include <string.h>
 #include "board.h"
+#include "dsp/miclimit.h"
 #include "m17/m17_addr.h"
 #include "radio/radio_imbe.h"
 #include "radio/radio_m17.h"
@@ -15,6 +16,7 @@ _Static_assert(RADIO_M17_ADDR_LEN + 1 == M17_ADDR_TEXT && RADIO_M17_CAN_ANY == M
 
 #define PRIME	2u	// a stream frame's voice is queued before a call plays
 #define TX_HOLD	4u	// ... and this much before an over's speech starts: only 80 ms of air go ahead of its voice
+#define TX_MUTE	4u	// 80 ms: the microphone's start clicks, louder than speech (measured)
 
 static radio_m17_settings_t set;
 static radio_m17_mem_t *mem;		// while running
@@ -115,7 +117,13 @@ static bool v_tx(uint8_t v[M17_VOICE_BYTES], void *ctx)
 	return imbeVoiceTxNext(v);
 }
 
-static const m17_engine_hooks_t hooks = { v_start, NULL, v_voice, v_end, v_tx };
+static bool v_tx_last(uint8_t v[M17_VOICE_BYTES], void *ctx)
+{
+	(void)ctx;
+	return imbeVoiceTxLast(v);
+}
+
+static const m17_engine_hooks_t hooks = { v_start, NULL, v_voice, v_end, v_tx, v_tx_last };
 
 bool radio_m17_begin(void)
 {
@@ -133,6 +141,7 @@ bool radio_m17_begin(void)
 #endif
 	codec2_voice_begin(&mem->voice, PRIME, IMBE_VOICE_TX_QUEUE);
 	imbeVoiceTxHold(TX_HOLD);
+	imbeVoiceTxMic(miclimit_db_q8(board.radio != NULL ? board.radio->mic_m17_db : 0), TX_MUTE);
 	params(&cfg);
 	if (!m17_engine_begin(&mem->eng, board.air, &cfg, &hooks, NULL)) {
 		imbeVoiceEnd();
@@ -262,8 +271,9 @@ static bool m17_tx_go(void)
 static void m17_tx_stop(void)
 {
 	if (mem != NULL) {
-		radio_imbe_tx(false, 0);
+		// The engine first: from then on it asks for what is encoded already (v_tx_last), not for more
 		m17_engine_tx_stop(&mem->eng);
+		radio_imbe_tx(false, 0);
 	}
 }
 

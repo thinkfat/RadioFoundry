@@ -84,7 +84,11 @@ static void tx_fill(void *ctx)
 			air_session_tx_finish(&v->session);
 			return;
 		}
-		if (v->tx_stop && !v->tx_ended) {
+		if (v->tx_stop && !v->tx_ended && (o->last == NULL || !n)) {
+			uint8_t f[AIR_VOICE_FRAME_MAX];
+
+			if (o->last != NULL && o->last(v, f) && o->voice(tx, f))
+				continue;
 			v->tx_ended = true;
 			o->end(tx, o->silence(v));
 			continue;

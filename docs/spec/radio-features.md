@@ -370,6 +370,7 @@ The debug link shows the gain in force (`voice.mic_pcm_db`, the `dmr` section) a
 peak, the encoder's peak after the gain and the limiter's lowest gain in dB (`voice.tx_mic_peak voice.tx_enc_peak
 voice.tx_mic_low_db`). A lowest gain under the set gain means the
 limiter cut: some cut on a shout is expected, a cut on normal speech says the gain is too high.
+`hal_radio_t.mic_m17_db` is more gain for M17 alone ([m17.md](m17.md) 9); `voice.mic_pcm_db` doesn't include it.
 P25 has the same pair in its own section: `p25v.tx_mic_peak` (after the gain) and `p25v.tx_mic_low_db`.
 
 The board only stores the offset in the hook; a change takes effect at the next transmission (the PCM gain at the

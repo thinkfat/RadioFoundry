@@ -27,6 +27,9 @@ typedef struct {
 	// The encoder's next frame: 1 ready, 0 not yet, -1 no encoder (every frame is silence)
 	int8_t (*next)(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX]);
 	const uint8_t *(*silence)(void *eng);		// a voice frame of silence, from the vocoder; NULL: none
+	// After the operator let go: a frame encoded before that still to send; false: none left, the end follows.
+	// NULL: the end follows at once
+	bool (*last)(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX]);
 } air_voice_tx_ops_t;
 
 // What the radio core reads; the protocol's call fields go with it (air_voice_view)

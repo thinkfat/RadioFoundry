@@ -110,7 +110,7 @@ static const uint8_t *t_silence(void *eng)
 
 _Static_assert(offsetof(ysf_engine_t, av) == 0, "air_voice_t first: tx_fill reaches the engine from it");
 static const air_voice_tx_ops_t tx_ops = {
-	offsetof(ysf_engine_t, tx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence,
+	offsetof(ysf_engine_t, tx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence, NULL,
 };
 
 bool ysf_engine_begin(ysf_engine_t *e, const hal_air_t *air, const ysf_engine_cfg_t *cfg,

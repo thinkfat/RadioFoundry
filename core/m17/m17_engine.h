@@ -26,6 +26,8 @@ typedef struct {
 	void (*rx_end)(void *ctx);
 	// The encoder's next frame; false: none ready. NULL: no encoder, silence is sent
 	bool (*tx_voice)(uint8_t v[M17_VOICE_BYTES], void *ctx);
+	// After m17_engine_tx_stop: a frame encoded before it; false: none left. NULL: the over ends without them
+	bool (*tx_last)(uint8_t v[M17_VOICE_BYTES], void *ctx);
 } m17_engine_hooks_t;
 
 typedef struct {

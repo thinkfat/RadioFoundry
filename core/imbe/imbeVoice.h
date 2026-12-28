@@ -119,6 +119,10 @@ void imbeVoiceStart(void);
 // For a mode with little on air ahead of its voice: the engine sends silence meanwhile, all of it before the speech,
 // where an encoder just in time would have silence sent between its first frames
 void imbeVoiceTxHold(uint8_t frames);
+// After imbeVoiceBegin, for this codec's transmissions: gain on top of the mic gain (Q8, under the same limiter; 256,
+// the default: none), and how many of the first blocks are sent as silence (0 the default), where the microphone's
+// start clicks
+void imbeVoiceTxMic(uint16_t boost_q8, uint8_t mute_blocks);
 // Radio task, every tick while it runs: starts the audio stream once a call is heard, or at once where the stream is
 // slow to start (hal_audio_t.slow_start: the start is retried until the provider takes it)
 void imbeVoicePoll(void);
@@ -155,6 +159,9 @@ void imbeVoiceRxFrame(const uint8_t *frame, uint8_t errs);
 void imbeVoiceRxEnd(void);
 // The encoder's next frame, false when none is ready
 bool imbeVoiceTxNext(uint8_t *frame);
+// The same once the operator let go: the frames encoded before that, whatever the hold (called around
+// imbeVoiceTx(false), before or after it). The engine's task, in place of imbeVoiceTxNext
+bool imbeVoiceTxLast(uint8_t *frame);
 void imbeVoiceGetStats(imbe_voice_stats_t *out);
 void imbeVoiceResetStats(void);
 

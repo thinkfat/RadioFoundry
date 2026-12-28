@@ -801,7 +801,7 @@ M17 goes out as samples through the modem's FM modulator ([modem-hrc7000.md](mod
 | Response against M17's pulse | within 0.5 dB to 2.4 kHz, -3 dB at 2.8 kHz, -8 dB at 3.2 kHz, -14 dB at 3.5 kHz; no delay error |
 | Symbol error | 0.13 to 0.16 rms where the outer level is 3. The response accounts for 0.06 of it, so there is no equalizer |
 | Voice encoder | in the audio task beside the modem: no frame dropped, no underrun, 4.4 KB of the task's stack free |
-| Microphone | speech at about -39 dBFS after 4 dB of gain (Mic gain step 7): clear but very low. The key-up leaves a click in the first 0.1 s |
+| Microphone | speech at about -39 dBFS after 4 dB of gain (Mic gain step 7): clear but very low. M17 has 12 dB more since (`mic_m17_db`), not yet heard on the radio. The start clicked for about 0.1 s, now muted |
 
 VHF, higher power and receive are unmeasured.
 

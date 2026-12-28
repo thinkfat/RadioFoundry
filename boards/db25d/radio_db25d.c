@@ -1031,6 +1031,7 @@ const hal_radio_t db25d_radio = {
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
 #endif
+	.mic_m17_db = 12,	// speech decoded off air at -39 dBFS (hardware-db25d.md 4.11); no complaint about the other modes
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.tx_drive_top = tx_drive_top,

@@ -68,13 +68,20 @@ static int8_t t_next(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX])
 	return e->hooks.tx_voice(v, e->ctx) ? 1 : 0;
 }
 
+static bool t_last(void *eng, uint8_t v[AIR_VOICE_FRAME_MAX])
+{
+	m17_engine_t *e = eng;
+
+	return e->hooks.tx_last != NULL && e->hooks.tx_last(v, e->ctx);
+}
+
 static const uint8_t *t_silence(void *eng)
 {
 	return ((m17_engine_t *)eng)->cfg.silence;
 }
 
 static const air_voice_tx_ops_t tx_ops = {
-	offsetof(m17_engine_t, tx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence,
+	offsetof(m17_engine_t, tx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence, t_last,
 };
 
 bool m17_engine_begin(m17_engine_t *e, const hal_air_t *air, const m17_engine_cfg_t *cfg,

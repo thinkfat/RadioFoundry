@@ -129,7 +129,7 @@ static const uint8_t *t_silence(void *eng) { return ((nxdn_engine_t *)eng)->cfg.
 
 _Static_assert(offsetof(nxdn_engine_t, av) == 0, "air_voice_t first: tx_fill reaches the engine from it");
 static const air_voice_tx_ops_t tx_ops = {
-	offsetof(nxdn_engine_t, tx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence,
+	offsetof(nxdn_engine_t, tx), t_ready, t_syms, t_sent, t_done, t_voice, t_end, t_next, t_silence, NULL,
 };
 
 bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine_cfg_t *cfg,

@@ -12634,7 +12634,7 @@ static bool mf_tx(uint8_t v[M17_VOICE_BYTES], void *ctx)
 	codec2_3200_encode(&enc, pcm, v);
 	return true;
 }
-static const m17_engine_hooks_t mfar_hooks = { mf_start, NULL, mf_voice, mf_end, mf_tx };
+static const m17_engine_hooks_t mfar_hooks = { mf_start, NULL, mf_voice, mf_end, mf_tx, NULL };
 
 static void mfar_step(void)
 {
@@ -12690,7 +12690,8 @@ static void test_m17_tx(void)
 	radio_m17_stats_t s0, s1;
 	static codec2_3200_encoder_t enc;
 	char text[M17_ADDR_TEXT];
-	unsigned same = 0, head = 0;
+	unsigned same = 0, head = 0, encoded;
+	imbe_voice_stats_t iv;
 	miclimit_t lim;
 	int keyed0;
 
@@ -12742,6 +12743,13 @@ static void test_m17_tx(void)
 	// Two seconds: what the far radio hears is what the encoder makes of the microphone, from the first block on
 	m17_set("N0CALL", "N1ABC", 7);
 	run(1000);		// (the refusal's beep ends)
+	// The board's own gain for M17, taken as the engine starts
+	fake_radio.mic_m17_db = 6;
+	req(RREQ_MODE, RADIO_MODE_FM);
+	run(100);
+	req(RREQ_MODE, RADIO_MODE_M17);
+	run(100);
+	imbeVoiceResetStats();
 	mfar_begin("@ALL", 0, M17_TYPE_VOICE_CLEAR);
 	radio_m17_stats(&s0);
 	aud.mic = m17_mic;
@@ -12753,30 +12761,39 @@ static void test_m17_tx(void)
 	CHECK(mheard.starts == 1 && mheard.ends == 0 && !mheard.call.late && m17_type_can(mheard.call.lsf.type) == 7);
 	CHECK(m17_addr_decode(mheard.call.lsf.src, text) && !strcmp(text, "N0CALL"));
 	CHECK(m17_addr_decode(mheard.call.lsf.dst, text) && !strcmp(text, "N1ABC"));
+	imbeVoiceGetStats(&iv);
+	encoded = (unsigned)iv.tx_encoded;
 	req(RREQ_PTT, 0);
 	run(600);
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && v->tx == AIR_TX_IDLE && mheard.ends == 1 && mheard.lost == 0);
 	// The preamble and link setup frame are 80 ms of air, less than the provider wants queued: a few frames of silence
-	// come first. The microphone follows whole, from its first block
+	// come first. The microphone follows whole, its first 80 ms muted (they click), to the last block encoded
+	const uint16_t gain = (uint16_t)((uint32_t)radio_mic_pcm_q8() * miclimit_db_q8(6) / 256u);
+
 	codec2_3200_encoder_reset(&enc);
-	miclimit_reset(&lim, radio_mic_pcm_q8());
-	while (head < mheard.n && !memcmp(mheard.v[head], codec2_silence, M17_VOICE_BYTES))
+	miclimit_reset(&lim, gain);
+	radio_m17_stats(&s1);
+	while (head < s1.air.tx_filler - s0.air.tx_filler && !memcmp(mheard.v[head], codec2_silence, M17_VOICE_BYTES))
 		head++;
 	for (unsigned k = head; k < mheard.n; k++) {
 		int16_t pcm[AUDIO_BLOCK_SAMPLES];
 		uint8_t f[M17_VOICE_BYTES];
 
 		m17_mic(pcm, k - head);
-		miclimit_block(&lim, radio_mic_pcm_q8(), pcm, pcm, AUDIO_BLOCK_SAMPLES);
+		if (k - head < 4)
+			memset(pcm, 0, sizeof pcm);
+		else
+			miclimit_block(&lim, gain, pcm, pcm, AUDIO_BLOCK_SAMPLES);
 		codec2_3200_encode(&enc, pcm, f);
 		if (memcmp(f, mheard.v[k], sizeof f))
 			break;
 		same++;
 	}
-	radio_m17_stats(&s1);
 	printf("m17 tx: %u voice frames heard, %u silent first, then %u as encoded, %u filled in, %u underruns\n", mheard.n, head,
 	       same, (unsigned)(s1.air.tx_filler - s0.air.tx_filler), (unsigned)fair[0].underruns);
 	CHECK(head <= 6 && s1.air.tx_filler - s0.air.tx_filler == head && same >= 90 && mheard.n - head - same <= 2);
+	// Whatever was encoded when PTT was released is in it (the frame with the end mark may be silence)
+	CHECK(same >= encoded);
 	CHECK(fair[0].underruns == 0 && fair[0].keyed_violations == 0 && s1.air.tx_calls == s0.air.tx_calls + 1);
 
 	// Another over, at once

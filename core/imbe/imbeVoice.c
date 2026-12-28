@@ -34,6 +34,8 @@ static uint8_t rx_seq, rx_end_seq;
 // (head), its consumer the provider's task (tail). Frames of an earlier transmission are dropped by their count
 static uint8_t tx_gen;
 static uint8_t tx_head, tx_tail;
+static uint16_t tx_boost_q8;	// imbeVoiceTxMic, set while the stream is stopped
+static uint8_t tx_mute, cb_mute;	// ... and the blocks of this transmission still to mute (audio task)
 static uint8_t tx_hold, tx_held;	// imbeVoiceTxHold; the transmission that has passed it (provider's task)
 static uint16_t mic_gain_q8 = MICLIMIT_UNITY;	// imbeVoiceSetMicGainQ8: the mic samples times this / 256 before encoding
 
@@ -99,19 +101,15 @@ void imbeVoiceRxEnd(void)
 	STORE(rx_end_seq, rx_seq);
 }
 
-// The encoder's next frame (false: none ready; the engine waits while the air can spare it, then sends silence and
-// counts it as filler)
-bool imbeVoiceTxNext(uint8_t *frame)
+// The next frame of the transmission g into frame, its first ones once hold are queued
+static bool tx_take(uint8_t g, uint8_t hold, uint8_t *frame)
 {
-	if (LOAD(mem) == NULL) {
-		return false;
-	}
-	uint8_t g = LOAD(tx_gen), t = tx_tail, h = LOAD(tx_head);
+	uint8_t t = tx_tail, h = LOAD(tx_head);
 
 	while (t != h && mem->tq[t & (IMBE_VOICE_TX_QUEUE - 1)].gen != g) {
 		t++;	// left over from an earlier transmission
 	}
-	if (t == h || (tx_held != g && (uint8_t)(h - t) < tx_hold)) {
+	if (t == h || (tx_held != g && (uint8_t)(h - t) < hold)) {
 		STORE(tx_tail, t);
 		return false;
 	}
@@ -120,6 +118,26 @@ bool imbeVoiceTxNext(uint8_t *frame)
 	STORE(tx_tail, (uint8_t)(t + 1));
 	stats.tx_frames++;
 	return true;
+}
+
+// The encoder's next frame (false: none ready; the engine waits while the air can spare it, then sends silence and
+// counts it as filler)
+bool imbeVoiceTxNext(uint8_t *frame)
+{
+	if (LOAD(mem) == NULL) {
+		return false;
+	}
+	return tx_take(LOAD(tx_gen), tx_hold, frame);
+}
+
+bool imbeVoiceTxLast(uint8_t *frame)
+{
+	if (LOAD(mem) == NULL) {
+		return false;
+	}
+	uint8_t g = LOAD(tx_gen);
+
+	return tx_take((g & 1u) != 0 ? g : (uint8_t)(g - 1), 0, frame);
 }
 
 // --- audio callback (audio task) ---
@@ -215,12 +233,21 @@ static void rx_block(int16_t *spk)
 	}
 }
 
+// The mic gain with the codec's own on top, within the limiter's range
+static uint16_t tx_gain(void)
+{
+	uint32_t q8 = (uint32_t)LOAD(mic_gain_q8) * tx_boost_q8 / MICLIMIT_UNITY;
+	uint16_t top = miclimit_db_q8(MICLIMIT_DB_MAX);
+
+	return q8 > top ? top : (uint16_t)q8;
+}
+
 // One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate).
 // scaled: the block's speaker half, free while transmitting (it may be mic itself, a stream with one block), so no
 // copy on the stack of the task the encoder runs on
 static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 {
-	uint16_t gain = LOAD(mic_gain_q8);
+	uint16_t gain = tx_gain();
 	uint32_t peak = 0;
 
 	// The gain with its limiter (as DMR's, ambeVoice.c): a gain that lifts a quiet mic must not clip a loud one, and
@@ -287,7 +314,8 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			cb_skip = LOAD(tx_skip);
 			stats.tx_mic_peak = 0;
 			stats.tx_mic_muted = 0;
-			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
+			cb_mute = tx_mute;
+			miclimit_reset(&cb_limit, tx_gain());
 			stats.tx_mic_low_q8 = cb_limit.low_q8;
 			codec->enc_init();
 			cb_primed = cb_playing = false;
@@ -301,6 +329,10 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 		if (gate != NULL && gate(tx_start)) {
 			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
 			stats.tx_mic_muted++;
+		}
+		if (cb_mute != 0) {
+			cb_mute--;
+			mic = NULL;
 		}
 		tx_block(g, mic, spk);
 		silence(spk);
@@ -352,6 +384,8 @@ void imbeVoiceBeginCodec(const voice_codec_t *c, imbe_voice_queues_t *m, uint8_t
 	tx_head = tx_tail = 0;
 	tx_gen = cb_tx_gen = 0;
 	tx_hold = tx_held = 0;
+	tx_boost_q8 = MICLIMIT_UNITY;
+	tx_mute = cb_mute = 0;
 	tx_skip = cb_skip = 0;
 	cb_seq = 0;
 	cb_live = cb_primed = cb_playing = cb_speaker = cb_mixing = false;
@@ -399,6 +433,12 @@ void imbeVoiceStart(void)
 void imbeVoiceTxHold(uint8_t frames)
 {
 	tx_hold = frames < tx_depth ? frames : tx_depth;
+}
+
+void imbeVoiceTxMic(uint16_t boost_q8, uint8_t mute_blocks)
+{
+	tx_boost_q8 = boost_q8;
+	tx_mute = mute_blocks;
 }
 
 void imbeVoicePoll(void)
