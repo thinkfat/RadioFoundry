@@ -16,7 +16,8 @@ def quiet_link(radio):
     return radio.link
 
 
-@pytest.mark.feature("codec2_bench", optional=True)
+@pytest.mark.feature("codec2_bench", optional=True,
+                     owner="listen for the test speech from the speaker")
 @pytest.mark.manual
 def test_codec2_live_playback(radio):
     link = quiet_link(radio)
@@ -49,7 +50,8 @@ def test_codec2_live_playback(radio):
         assert result[counter] == 0, result
 
 
-@pytest.mark.feature("codec2_bench", optional=True)
+@pytest.mark.feature("codec2_bench", optional=True,
+                     owner="listen for the test speech, encoded and decoded by the radio")
 @pytest.mark.manual
 def test_codec2_encoder_loopback(radio):
     link = quiet_link(radio)
@@ -76,7 +78,8 @@ def test_codec2_encoder_loopback(radio):
     assert playback["callback_gaps"] == 0, playback
 
 
-@pytest.mark.feature("codec2_bench", optional=True)
+@pytest.mark.feature("codec2_bench", optional=True,
+                     owner="speak into the microphone for five seconds, then listen for the recording")
 @pytest.mark.manual
 def test_codec2_microphone(radio):
     """Speak into the radio for five seconds, then listen."""
