@@ -32,6 +32,9 @@ BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
 # height: the generated 16x16 face is clipped by the 5x8 words here (core/ui/gfx.c, docs/spec/ui.md 2.5,
 # tools/cjkfont.py). Until one with a suitable license exists the switch stays unsupported. This is a font and layout
 # gap, not a build-switch or flash one
+# Left out of tools/ci.sh's maximal configuration: M17 (33 KB), untested on this radio, which doesn't fit beside every
+# other feature
+MAXIMAL_SKIP := M17
 BOARD_UNSUPPORTED += LANG_ZH	# a Chinese line needs 16 px; this layout draws its words in a smaller font
 BOARD_UNSUPPORTED += LANG_DEFAULT_ZH	# needs LANG_ZH
 BOARD_UNSUPPORTED += SPEAKER_SELECT	# no speaker besides the one in the radio
