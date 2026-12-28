@@ -262,10 +262,23 @@ Pick **YSF** in the channel form's **Mode** for YSF (C4FM voice, DN or VW). Usin
 
 | Field | Meaning |
 |---|---|
-| YSF callsign | The callsign YSF sends, up to 10 letters, digits, - and /. Blank: none, and the radio won't transmit on YSF |
+| YSF and M17 callsign | The callsign YSF and M17 send, up to 10 letters, digits, - and / (M17: 9). Blank: none, and the radio won't transmit on YSF or M17 |
 
 There is no radio ID field, on purpose: every radio makes its own from its chip, so a codeplug copied to many radios
 never gives two of them the same one ([Your radio ID](07-channels-zones-vfo.md#your-radio-id)).
+
+### M17
+
+Pick **M17** in the channel form's **Mode** for M17 voice, on a radio and build that have it. Using it on the radio:
+[Channels, zones and the VFO](07-channels-zones-vfo.md#m17-channels). An M17 channel has no contact or Own ID.
+
+| Field | Meaning |
+|---|---|
+| Destination | Whom PTT calls: a callsign, `@ALL` for everyone, or `#` and up to 8 characters. Blank: `@ALL` |
+| TX access number | Sent with every call, 0-15 |
+| RX access number | Only calls with this number play, 0-15. **Any** plays them all |
+
+M17 sends the **YSF and M17 callsign** from the **Radio** tab. Without one the radio won't transmit on M17.
 
 ### Files
 
@@ -317,7 +330,7 @@ leaves out the encryption keys. The other, whose file name ends in `-keys`, incl
 and anyone with that file can read them. The privacy keys set on the radio are in neither file. In a backup from
 before RadioFoundry was installed, both conversions give the same file, with no keys.
 
-Systems, channel modes (Tier III, P25, NXDN, YSF) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
+Systems, channel modes (Tier III, P25, NXDN, YSF, M17) and **Accept Invalid CRC** go into the qdmr file in a `radioFoundry`
 block. qdmr opens the file and ignores the block, and never writes one: save from the Codeplug Editor to keep the block.
 Opening a file with the block replaces the codeplug's systems too. Opening a file without one, such as any file qdmr
 wrote, keeps the systems. Keys are never saved in the file: when the file is opened again in a codeplug that has the

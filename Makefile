@@ -243,6 +243,10 @@ ifneq ($(CODEC2_BENCH_FRAMES)$(filter y,$(CONFIG_M17)),)
 CODEC2_DSP := core/mbe/mbe_dsp.c core/mbe/mbe_tab.c
 APP_SRC += $(filter-out $(APP_SRC),$(CODEC2_DSP))
 endif
+# M17 takes its callsign from YSF's record (docs/spec/m17-codeplug.md 1), also in a build without YSF
+ifeq ($(CONFIG_M17),y)
+APP_SRC += $(filter-out $(APP_SRC),core/ysf/ysf_codeplug.c)
+endif
 APP_ASM := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.S)))
 # A board's steps in its BL2 (boot/stage_board.h) build into the stage only
 APP_SRC := $(filter-out $(BOOT_BOARD_SRC),$(APP_SRC))

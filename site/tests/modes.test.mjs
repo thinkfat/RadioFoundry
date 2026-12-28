@@ -448,6 +448,7 @@ test("declared fields: hex with any, lists, keys, frequencies", () => {
 
 import * as nxdn from "../static/js/codeplug/mode_nxdn.js";
 import * as ysf from "../static/js/codeplug/mode_ysf.js";
+import * as m17 from "../static/js/codeplug/mode_m17.js";
 import { systemOwnIdField, systemsTab } from "../static/js/editor/modesview.js";
 
 test("Systems table leaves control channels and authentication key cells blank for NXDN", () => {
@@ -532,6 +533,29 @@ test("YSF: a channel round-trips, the callsign record too, and no field holds a 
 	const probs = [];
 	ysf.ysfKind.settings.validate({ callsign: "SQ5 FOX" }, { err: (f, code) => probs.push(code), warn: () => {} });
 	assert.deepEqual(probs, ["ysf_callsign"]);
+});
+
+// --- M17 (docs/spec/m17-codeplug.md) ---
+
+test("M17: the shared vectors, bytes past the block kept, a destination with no address is a problem", () => {
+	assert.ok(vectors("m17chan").length >= 10);
+	for (const l of vectors("m17chan")) {
+		const [b, tx, rx, dst] = l.split(" ");
+		assert.deepEqual(m17.decodeChan(bytes(b) ?? new Uint8Array(0)), { dst: dst === "-" ? "" : dst, txCan: parseInt(tx, 16), rxCan: parseInt(rx, 16) }, l);
+	}
+	for (const l of vectors("m17enc")) {
+		const [tx, rx, dst, b] = l.split(" ");
+		assert.equal(hexOf(m17.encodeChan({ dst: dst === "-" ? "" : dst.toLowerCase(), txCan: parseInt(tx, 16), rxCan: parseInt(rx, 16) })), b, l);
+	}
+	const v = m17.encodeChan({ dst: "N0CALL", txCan: 1, rxCan: m17.CAN_ANY }, new Uint8Array(13).fill(0xaa));
+	assert.equal(hexOf(v), "01FF4E3043414C4C000000AAAA");
+	const codes = (dst) => {
+		const probs = [];
+		m17.m17Kind.validate({}, { dst }, { err: (f, code) => probs.push(code), warn: () => {} });
+		return probs;
+	};
+	for (const ok of ["", "@ALL", "n0call", "N0CALL/P", "#ROOM", "#ABCDEFGH"]) assert.deepEqual(codes(ok), [], ok);
+	for (const bad of ["?", "N0 CALL", "N0CALL-123", "#", "#ABCDEFGHI", "@N0CALL"]) assert.deepEqual(codes(bad), ["m17_dst"], bad);
 });
 
 // A codeplug with an NXDN channel on a group, one on a unit, and the radio-wide unit ID

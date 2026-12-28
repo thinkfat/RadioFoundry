@@ -209,8 +209,8 @@ C2VOICE := $(CORE)/codec2/codec2_voice.c $(CODEC2) $(CORE)/imbe/imbeVoice.c $(CO
 codec2VoiceTest: codec2VoiceTest.c $(C2VOICE) $(CORE)/codec2/codec2_voice.h $(CODEC2_HEADERS) $(CORE)/imbe/imbeVoice.h
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_M17=1 -o $@ codec2VoiceTest.c $(C2VOICE) -lm
 
-# M17 without its engine, which needs the air session
-M17LAYERS := $(filter-out %/m17_engine.c,$(wildcard $(CORE)/m17/*.c))
+# M17 without its engine, which needs the air session, and its codeplug records
+M17LAYERS := $(filter-out %/m17_engine.c %/m17_codeplug.c,$(wildcard $(CORE)/m17/*.c))
 
 # M17 frames (core/m17). The test includes m17_frame.c, for its tables
 TESTS   += m17Test
@@ -556,7 +556,7 @@ radioCoreTestP25Nxdn: $(RCP25NX) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE
 
 # M17 (CONFIG_M17) as the only air mode: calls both ways with a second M17 engine, Codec 2 on both sides
 TESTS   += radioCoreTestM17
-M17CORE := $(CORE)/radio/radio_m17.c $(CORE)/debuglink/debuglink_view_m17.c $(wildcard $(CORE)/m17/*.c) $(CORE)/codec2/codec2_voice.c $(CODEC2)
+M17CORE := $(CORE)/radio/radio_m17.c $(CORE)/debuglink/debuglink_view_m17.c $(filter-out %/m17_codeplug.c,$(wildcard $(CORE)/m17/*.c)) $(CORE)/codec2/codec2_voice.c $(CODEC2)
 RCM17   := $(RCORE) $(M17CORE) $(CORE)/radio/radio_air_mem.c $(CORE)/radio/radio_air_voice.c $(CORE)/radio/voice_play.c \
            $(CORE)/air/air_voice.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(FEC) $(CORE)/imbe/imbeVoice.c \
            $(CORE)/radio/radio_imbe.c $(CORE)/mbe/mbe_dsp.c $(CORE)/mbe/mbe_tab.c $(CORE)/hostlink/build_info.c
@@ -2313,6 +2313,15 @@ YSFCP   := $(CPTAG) $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/codeplug_t
 
 ysfCodeplugTest: ysfCodeplugTest.c $(YSFCP) $(wildcard $(CORE)/codeplug/*.h $(CORE)/ysf/*.h) ../vectors/channel-modes.txt
 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_YSF=1 -o $@ ysfCodeplugTest.c $(YSFCP)
+
+TESTS   += m17CodeplugTest
+M17CP   := $(YSFCP) $(CORE)/m17/m17_codeplug.c
+m17CodeplugTest: m17CodeplugTest.c $(M17CP) $(wildcard $(CORE)/codeplug/*.h $(CORE)/ysf/*.h $(CORE)/m17/*.h) ../vectors/channel-modes.txt
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -o $@ m17CodeplugTest.c $(M17CP)
+run: run-m17cp
+run-m17cp: m17CodeplugTest
+	./m17CodeplugTest
+.PHONY: run-m17cp
 
 run: run-ysfcp
 run-ysfcp: ysfCodeplugTest

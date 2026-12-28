@@ -39,6 +39,14 @@ bool radio_ysf_fits(void);
 #define CODEPLUG_RUNS_YSF	0
 #endif
 
+// What runs M17: the build (CONFIG_M17) and a board whose air interface carries it (core/radio/radio_m17.c)
+#if CONFIG_M17
+bool radio_m17_fits(void);
+#define CODEPLUG_RUNS_M17	radio_m17_fits()
+#else
+#define CODEPLUG_RUNS_M17	0
+#endif
+
 // Channel kinds: the first byte of a channel tag
 #define CODEPLUG_KINDS(X) \
 	X(1, DMR_TRUNK, "T3", CONFIG_DMR_TRUNK)	/* DMR Tier III trunked (radio/radio_trunk.h) */ \
@@ -46,7 +54,8 @@ bool radio_ysf_fits(void);
 	X(3, P25_TRUNK, "P25T", CONFIG_P25_TRUNK && CODEPLUG_RUNS_P25)	/* P25 trunked, receive only (radio_p25.c) */ \
 	X(4, NXDN, "NXDN", CODEPLUG_RUNS_NXDN)	/* NXDN conventional: the radio core runs it (core/radio/radio_nxdn.c) */ \
 	X(5, DMR_AES, "AES", CONFIG_DMR_AES) \
-	X(103, YSF, "YSF", CODEPLUG_RUNS_YSF)	/* 0x67: YSF DN (core/radio/radio_ysf.c) */
+	X(103, YSF, "YSF", CODEPLUG_RUNS_YSF)	/* 0x67: YSF DN (core/radio/radio_ysf.c) */ \
+	X(104, M17, "M17", CODEPLUG_RUNS_M17)	/* 0x68: M17 voice (core/radio/radio_m17.c) */
 
 // System types: the first byte of a system record
 #define CODEPLUG_SYSTEM_TYPES(X) \
@@ -64,9 +73,11 @@ bool radio_ysf_fits(void);
 #endif
 
 // Whether this build reads the mode-scoped record families (codeplug_records.h): the OR of the build conditions of the
-// modes that use them: P25, NXDN and YSF read their radio-wide records, Tier III its systems. A test defines it 1
+// modes that use them: P25, NXDN and YSF read their radio-wide records, M17 YSF's (the
+// callsign), Tier III its systems. A test defines it 1
 #ifndef CODEPLUG_MODE_RECORDS
-#define CODEPLUG_MODE_RECORDS	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_DMR_TRUNK || CONFIG_DMR_AES)
+#define CODEPLUG_MODE_RECORDS	(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || \
+				 CONFIG_DMR_TRUNK || CONFIG_DMR_AES)
 #endif
 
 #define CODEPLUG_KIND_ENUM(id, token, name, built)	CODEPLUG_KIND_##token = id,

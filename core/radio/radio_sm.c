@@ -865,6 +865,9 @@ static bool channel_read(uint16_t number, channel_t *ch)
 #if CONFIG_YSF
 	radio_ysf_take(ch);
 #endif
+#if CONFIG_M17
+	radio_m17_take(ch);
+#endif
 	return true;
 }
 
@@ -1466,14 +1469,20 @@ static void load_trunked(radio_sm_t *sm, const channel_t *ch)
 }
 #endif
 
-#if CONFIG_YSF
-// Channel number (0: the VFO) is the one in use: the last one's DG-IDs for now are dropped. Not by dual watch, which
-// only looks at its other channel
+#if CONFIG_YSF || CONFIG_M17
+// Channel number (0: the VFO) is the one in use: what was set for now on the last one (YSF's DG-IDs, M17's destination
+// and access numbers) is dropped. Not by dual watch, which only looks at its other channel
 static bool dual_running(const radio_sm_t *sm);
-static void ysf_channel(const radio_sm_t *sm)
+static void air_channel(const radio_sm_t *sm)
 {
-	if (!dual_running(sm))
-		radio_ysf_channel(sm->view.vfo ? 0u : sm->view.channel_number);
+	if (dual_running(sm))
+		return;
+#if CONFIG_YSF
+	radio_ysf_channel(sm->view.vfo ? 0u : sm->view.channel_number);
+#endif
+#if CONFIG_M17
+	radio_m17_channel(sm->view.vfo ? 0u : sm->view.channel_number);
+#endif
 }
 #endif
 
@@ -1487,8 +1496,8 @@ static void set_channel(radio_sm_t *sm, uint16_t pos, const channel_t *ch)
 	sm->view.vfo = false;
 	sm->view.zone_pos = pos;
 	sm->view.channel_number = sm->zone.channels[pos];
-#if CONFIG_YSF
-	ysf_channel(sm);
+#if CONFIG_YSF || CONFIG_M17
+	air_channel(sm);
 #endif
 #if CONFIG_DMR_TRUNK
 	if (kept) {
@@ -1561,8 +1570,8 @@ static void enter_vfo(radio_sm_t *sm, uint32_t now_ms)
 	sm->view.ch = sm->vfo_ch;
 	sm->view.vfo = true;
 	sm->view.channel_number = 0;
-#if CONFIG_YSF
-	ysf_channel(sm);
+#if CONFIG_YSF || CONFIG_M17
+	air_channel(sm);
 #endif
 	clear_temporary(sm);
 	apply_tot(sm);
@@ -7246,7 +7255,7 @@ static uint32_t p25_own_id(const radio_sm_t *sm)
 
 #endif
 
-#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+#if CONFIG_AIR
 // The stored channel an air mode runs on, 0 in the VFO: its tag gives the parameters (radio_p25_params, radio_nxdn.c)
 static uint16_t air_number(const radio_sm_t *sm)
 {
@@ -7466,7 +7475,7 @@ static void air_begin(radio_sm_t *sm, uint32_t now_ms)
 	}
 #if CONFIG_M17
 	if (sm->view.ch.mode == RADIO_MODE_M17) {
-		ok = radio_m17_begin();
+		ok = radio_m17_begin(&sm->view.ch, air_number(sm));
 		fits = radio_m17_fits();
 		radio_m17_poll(&sm->view.m17);
 	} else
@@ -7611,7 +7620,7 @@ static void air_apply(radio_sm_t *sm)
 {
 #if CONFIG_M17
 	if (m17_now(sm)) {
-		radio_m17_apply();
+		radio_m17_apply(&sm->view.ch, air_number(sm));
 		return;
 	}
 #endif
@@ -9395,7 +9404,7 @@ static bool detour_return(radio_sm_t *sm, uint8_t why, uint32_t now_ms)
 	radio_ysf_poll(&sm->view.ysf);
 #endif
 #if CONFIG_M17
-	radio_m17_apply();
+	radio_m17_apply(&sm->view.ch, air_number(sm));
 	radio_m17_poll(&sm->view.m17);
 #endif
 	persist(sm, now_ms);
@@ -10446,7 +10455,7 @@ static void nxdn_set_request(radio_sm_t *sm, uint32_t now_ms)
 // The same for M17 (callsign, destination, access numbers)
 static void m17_set_request(radio_sm_t *sm)
 {
-	radio_m17_apply();
+	radio_m17_apply(&sm->view.ch, air_number(sm));
 	radio_m17_poll(&sm->view.m17);
 	changed(sm);
 }
@@ -11591,6 +11600,10 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
 #if CONFIG_YSF
 		if (radio_ysf_running())
 			ysf_set_request(sm, now_ms);	// the YSF callsign is a key: the engine takes it now
+#endif
+#if CONFIG_M17
+		if (sm->view.ch.mode == RADIO_MODE_M17)
+			m17_set_request(sm);		// M17 sends the same one
 #endif
 #if CONFIG_DMR_TRUNK
 		t3_kv_retry(sm);

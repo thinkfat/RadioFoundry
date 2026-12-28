@@ -6,19 +6,26 @@
 #include <string.h>
 #include "board.h"
 #include "dsp/miclimit.h"
+#include "codeplug/codeplug_modes.h"
 #include "m17/m17_addr.h"
+#include "m17/m17_codeplug.h"
+#include "radio/radio_bands.h"
+#include "ysf/ysf_codeplug.h"
 #include "radio/radio_imbe.h"
 #include "radio/radio_m17.h"
 #include "radio/radio_m17_mem.h"
 
 _Static_assert(M17_VOICE_BYTES == CODEC2_3200_BYTES, "one voice frame size");
 _Static_assert(RADIO_M17_ADDR_LEN + 1 == M17_ADDR_TEXT && RADIO_M17_CAN_ANY == M17_CAN_ANY, "one field size");
+_Static_assert(M17_CP_DST_LEN == RADIO_M17_ADDR_LEN && M17_CP_CAN_ANY == M17_CAN_ANY, "one field size");
 
 #define PRIME	2u	// a stream frame's voice is queued before a call plays
 #define TX_HOLD	4u	// ... and this much before an over's speech starts: only 80 ms of air go ahead of its voice
 #define TX_MUTE	4u	// 80 ms: the microphone settles (its start clicked, louder than speech: measured)
 
 static radio_m17_settings_t set;
+static m17_chan_t now;			// in force on the channel in use: worked out at each begin and apply, not every tick
+static char own[RADIO_M17_ADDR_LEN + 1];	// ... and our callsign
 static radio_m17_mem_t *mem;		// while running
 static radio_m17_stats_t stats;
 static m17_call_stats_t call_base;	// the call layer's counters already counted (they restart with the engine)
@@ -36,6 +43,8 @@ static void set_text(char out[RADIO_M17_ADDR_LEN + 1], const char *in)
 void radio_m17_init(void)
 {
 	memset(&set, 0, sizeof set);
+	memset(&now, 0, sizeof now);
+	own[0] = '\0';
 	mem = NULL;
 	mic = false;
 }
@@ -51,6 +60,53 @@ void radio_m17_set_settings(const radio_m17_settings_t *s)
 	set_text(set.dst, s->dst);
 	set.rx_can = s->rx_can > RADIO_M17_CAN_MAX && s->rx_can != RADIO_M17_CAN_ANY ? 0 : s->rx_can;
 	set.tx_can = s->tx_can > RADIO_M17_CAN_MAX ? 0 : s->tx_can;
+	set.temp_chan = s->temp_chan;
+	set.temp = s->temp;
+	set_text(set.temp.dst, s->temp.dst);
+	if ((set.temp.rx_can > RADIO_M17_CAN_MAX && set.temp.rx_can != RADIO_M17_CAN_ANY) || set.temp.tx_can > RADIO_M17_CAN_MAX)
+		set.temp_chan = 0;
+}
+
+void radio_m17_channel(uint16_t number)
+{
+	if (number != set.temp_chan)
+		set.temp_chan = 0;
+}
+
+bool radio_m17_take(channel_t *ch)
+{
+	if (ch->kind != CODEPLUG_KIND_M17 || !radio_m17_fits() || radio_listen_band(ch->rx_hz))
+		return false;
+	ch->mode = RADIO_MODE_M17;
+	ch->bw = RADIO_BW_12K5;
+	return true;
+}
+
+void radio_m17_callsign(char out[RADIO_M17_ADDR_LEN + 1])
+{
+	ysf_radio_t r;
+
+	if (set.callsign[0]) {
+		memcpy(out, set.callsign, sizeof set.callsign);
+		return;
+	}
+	ysf_radio_load(&r);
+	// YSF's field holds one character more than an M17 address: cut short it would be somebody else's callsign
+	set_text(out, strlen(r.callsign) <= RADIO_M17_ADDR_LEN ? r.callsign : "");
+}
+
+// What is in force on ch at number (0: the VFO): a live stored M17 channel's tag, or the quick settings for it, else the
+// settings
+static void take(const channel_t *ch, uint16_t number)
+{
+	radio_m17_callsign(own);
+	if (number != 0 && number == set.temp_chan) {
+		now = set.temp;
+	} else if (number == 0 || !m17_chan_load(number, ch, &now)) {
+		now.rx_can = set.rx_can;
+		now.tx_can = set.tx_can;
+		memcpy(now.dst, set.dst, sizeof now.dst);
+	}
 }
 
 uint32_t radio_m17_fit(void)
@@ -65,17 +121,17 @@ bool radio_m17_fits(void)
 
 static const char *talk(void)
 {
-	return set.dst[0] ? set.dst : "@ALL";
+	return now.dst[0] ? now.dst : "@ALL";
 }
 
-// The settings as link setup data. Returns what keeps PTT off (RADIO_M17_NO_CALL, RADIO_M17_NO_DST)
+// What is in force as link setup data. Returns what keeps PTT off (RADIO_M17_NO_CALL, RADIO_M17_NO_DST)
 static uint8_t identity(m17_lsf_t *l)
 {
 	uint8_t why = 0;
 
 	memset(l, 0, sizeof *l);
-	l->type = (uint16_t)(M17_TYPE_VOICE_CLEAR | (uint16_t)set.tx_can << M17_TYPE_CAN_POS);
-	if (!m17_addr_encode(set.callsign, l->src) || m17_addr_kind(l->src) != M17_ADDR_CALLSIGN)
+	l->type = (uint16_t)(M17_TYPE_VOICE_CLEAR | (uint16_t)now.tx_can << M17_TYPE_CAN_POS);
+	if (!m17_addr_encode(own, l->src) || m17_addr_kind(l->src) != M17_ADDR_CALLSIGN)
 		why |= RADIO_M17_NO_CALL;
 	if (!m17_addr_encode(talk(), l->dst))
 		why |= RADIO_M17_NO_DST;
@@ -86,7 +142,7 @@ static void params(m17_engine_cfg_t *c)
 {
 	memset(c, 0, sizeof *c);
 	c->tx_inhibit = identity(&c->tx) != 0;
-	c->rx_can = set.rx_can;
+	c->rx_can = now.rx_can;
 	c->silence = codec2_silence;
 }
 
@@ -125,11 +181,12 @@ static bool v_tx_last(uint8_t v[M17_VOICE_BYTES], void *ctx)
 
 static const m17_engine_hooks_t hooks = { v_start, NULL, v_voice, v_end, v_tx, v_tx_last };
 
-bool radio_m17_begin(void)
+bool radio_m17_begin(const channel_t *ch, uint16_t number)
 {
 	m17_engine_cfg_t cfg;
 
 	radio_m17_end();
+	take(ch, number);
 	stats.begins++;
 	mem = radio_m17_fits() ? radio_air_engine_get(sizeof(radio_m17_mem_t)) : NULL;
 	if (mem == NULL) {
@@ -178,12 +235,14 @@ bool radio_m17_running(void)
 	return mem != NULL;
 }
 
-
-void radio_m17_apply(void)
+void radio_m17_apply(const channel_t *ch, uint16_t number)
 {
 	m17_engine_cfg_t cfg;
 
-	if (mem == NULL || m17_engine_tx_state(&mem->eng) != AIR_TX_IDLE)
+	if (mem != NULL && m17_engine_tx_state(&mem->eng) != AIR_TX_IDLE)
+		return;
+	take(ch, number);
+	if (mem == NULL)
 		return;
 	params(&cfg);
 	m17_engine_set(&mem->eng, &cfg);
@@ -211,8 +270,8 @@ bool radio_m17_poll(radio_m17_view_t *v)
 
 	n.flags = identity(&l);
 	n.tx = AIR_TX_IDLE;
-	n.rx_can = set.rx_can;
-	n.tx_can = set.tx_can;
+	n.rx_can = now.rx_can;
+	n.tx_can = now.tx_can;
 	n.fit = (uint16_t)radio_m17_fit();
 	set_text(n.talk, talk());
 	if (mem != NULL) {

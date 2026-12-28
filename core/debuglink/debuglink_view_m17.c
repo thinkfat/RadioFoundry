@@ -16,6 +16,7 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 	radio_m17_settings_t s;
 	radio_m17_stats_t c;
 	imbe_voice_stats_t iv;
+	char own[RADIO_M17_ADDR_LEN + 1];
 
 	// The call heard now, or the last one (on=0: the engine is not running on this channel)
 	dl_text(t, "m17.built=1\nm17.on=%u\nm17.rx=%u\nm17.played=%u\nm17.late=%u\nm17.not_voice=%u\n",
@@ -23,7 +24,10 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 		(m->flags & RADIO_M17_LATE) != 0, (m->flags & RADIO_M17_NOT_VOICE) != 0);
 	dl_text(t, "m17.src=%s\nm17.dst=%s\nm17.can=%u\nm17.tx=%u\nm17.deny=%u\n", m->src, m->dst, m->can, m->tx,
 		v->tx_deny);
-	// Why PTT would be refused; the settings as set, and whom PTT calls with them
+	// Why PTT would be refused; the channel's in force: our callsign, whom PTT calls, the access numbers; then the
+	// settings (the VFO's, and a callsign set in place of the codeplug's)
+	radio_m17_callsign(own);
+	dl_text(t, "m17.own=%s\nm17.can_rx=%u\nm17.can_tx=%u\n", own, m->rx_can, m->tx_can);
 	dl_text(t, "m17.no_call=%u\nm17.no_dst=%u\nm17.talk=%s\n", (m->flags & RADIO_M17_NO_CALL) != 0,
 		(m->flags & RADIO_M17_NO_DST) != 0, m->talk);
 	radio_m17_settings(&s);

@@ -125,3 +125,22 @@ ysfcall 5350352F50 SP5/P
 ysfcall 6E3063616C6C -
 ysfcall 4E3043414C4C21 -
 ysfcall 4E3043414C4C2D3132 N0CALL-12
+#
+# m17chan <block> <TX access number> <RX access number, FF any> <destination, "-" for none (@ALL)>: decoding an M17
+# channel's block (m17-codeplug.md 2)
+m17chan - 0 0 -
+m17chan 05 5 0 -
+m17chan 0506 5 6 -
+m17chan 0FFF F FF -
+m17chan 1010 0 0 -
+m17chan 00004E30434140 0 0 N0CA@
+m17chan 00004E3043414C4C000000 0 0 N0CALL
+m17chan 00006E3063616C6C000000 0 0 N0CALL
+m17chan 0102234142434445464748AABB 1 2 #ABCDEFGH
+m17chan 010240414C4C 1 2 @ALL
+m17chan 01024E3107 1 2 ?
+m17chan 01024E3120 1 2 ?
+# m17enc <TX access number> <RX access number> <destination> <block>: encoding
+m17enc 0 0 - 0000000000000000000000
+m17enc F FF N0CALL 0FFF4E3043414C4C000000
+m17enc 3 4 #ABCDEFGH 0304234142434445464748

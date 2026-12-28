@@ -4,7 +4,9 @@
 // voice path on the memory they run in, who we are and whom we call, and a compact view for the radio view.
 // radio_sm.c decides when M17 runs and keys the transmitter (radio_air.h); nothing here keys it.
 //
-// The settings are RAM only, for the VFO or a channel whose mode was changed to M17 for now (radio_req_m17_settings).
+// A stored M17 channel has its own destination and access numbers (docs/spec/m17-codeplug.md); the VFO and a channel whose
+// mode was changed to M17 for now take the RAM settings (radio_req_m17_settings). Our callsign is the codeplug's, the one
+// YSF sends.
 #ifndef RADIO_M17_H
 #define RADIO_M17_H
 
@@ -12,6 +14,7 @@
 #include <stdint.h>
 #include "config.h"
 #include "codeplug/codeplug.h"
+#include "m17/m17_codeplug.h"
 #include "radio/radio_air.h"
 
 #define RADIO_M17_ADDR_LEN	9	// an address as text: a callsign, "@ALL", or '#' and up to eight characters
@@ -19,10 +22,14 @@
 #define RADIO_M17_CAN_ANY	0xFF
 
 typedef struct {
-	char callsign[RADIO_M17_ADDR_LEN + 1];	// ours; "" none: nothing is sent
+	char callsign[RADIO_M17_ADDR_LEN + 1];	// ours in place of the codeplug's (the debug link); "" the codeplug's
 	char dst[RADIO_M17_ADDR_LEN + 1];	// whom PTT calls; "" is "@ALL"
 	uint8_t rx_can;				// the channel access number that plays, or RADIO_M17_CAN_ANY
 	uint8_t tx_can;				// ... that is sent
+	// A stored channel's for now (quick settings): on channel temp_chan while it is in use; another channel taken
+	// drops them (radio_m17_channel), dual watch's looks don't. 0: none
+	uint16_t temp_chan;
+	m17_chan_t temp;
 } radio_m17_settings_t;
 
 // view flags
@@ -39,7 +46,7 @@ typedef struct {
 	uint8_t flags;		// RADIO_M17_*
 	uint8_t tx;		// air_tx_state_t of the engine
 	uint8_t can;		// the call's channel access number
-	uint8_t rx_can, tx_can;	// the settings'
+	uint8_t rx_can, tx_can;	// in force
 	uint16_t fit;		// what the board's provider gives M17 (AIR_FIT_*), 0: nothing
 	char src[RADIO_M17_ADDR_LEN + 1], dst[RADIO_M17_ADDR_LEN + 1];
 	char talk[RADIO_M17_ADDR_LEN + 1];	// whom PTT calls
@@ -57,11 +64,18 @@ void radio_m17_settings(radio_m17_settings_t *out);
 void radio_m17_set_settings(const radio_m17_settings_t *s);
 uint32_t radio_m17_fit(void);
 bool radio_m17_fits(void);
-bool radio_m17_begin(void);
+// A channel read from the codeplug, as the radio runs it: a live M17 channel (kind 0x68) becomes RADIO_MODE_M17 where the
+// board carries M17 and its frequency allows a digital mode. False: left as read (parked)
+bool radio_m17_take(channel_t *ch);
+void radio_m17_channel(uint16_t number);	// radio task: channel number taken (0: the VFO), of any mode
+// The callsign we send: the settings', else the codeplug's; "" = none, or one too long for M17
+void radio_m17_callsign(char out[RADIO_M17_ADDR_LEN + 1]);
+// number: the stored channel ch is (0: the VFO)
+bool radio_m17_begin(const channel_t *ch, uint16_t number);
 void radio_m17_end(void);
 bool radio_m17_running(void);
-// The settings into a running engine (not while transmitting)
-void radio_m17_apply(void);
+// What is in force on ch, into the view and a running engine (not while transmitting)
+void radio_m17_apply(const channel_t *ch, uint16_t number);
 // Every tick. True when the view changed
 bool radio_m17_poll(radio_m17_view_t *v);
 extern const radio_air_ops_t radio_m17_air;

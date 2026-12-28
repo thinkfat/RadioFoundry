@@ -8,6 +8,7 @@
 #include "codeplug/codeplug_tag.h"
 #include "codeplug/codeplug_records.h"
 
+#if CONFIG_YSF || CONFIG_M17	// M17 takes the callsign (docs/spec/m17-codeplug.md 1)
 #if CONFIG_YSF
 
 void ysf_chan_decode(const uint8_t *b, int len, ysf_chan_t *out)
@@ -25,6 +26,8 @@ void ysf_chan_encode(const ysf_chan_t *c, uint8_t out[YSF_CP_CHAN_LEN])
 	out[1] = c->rx_dgid <= YSF_CP_DGID_MAX ? c->rx_dgid : 0u;
 	out[2] = c->tx_vw ? YSF_CP_FLAG_VW : 0u;
 }
+
+#endif
 
 // A stored text field: up to the first NUL, trailing spaces dropped; "" when any character is outside `ok`
 static void text_get(char *out, const uint8_t *b, uint8_t n, bool (*ok)(uint8_t c))
@@ -72,6 +75,7 @@ void ysf_radio_load(ysf_radio_t *out)
 	ysf_radio_decode(b, codeplug_mode_settings(CODEPLUG_KIND_YSF, b, sizeof b), out);
 }
 
+#if CONFIG_YSF
 bool ysf_chan_load(uint16_t number, const channel_t *ch, ysf_chan_t *out)
 {
 	uint8_t b[YSF_CP_CHAN_LEN + 8u + CODEPLUG_TAG_HEAD_MAX];
@@ -105,3 +109,4 @@ bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *yc)
 }
 
 #endif	// CONFIG_YSF
+#endif	// CONFIG_YSF || CONFIG_M17

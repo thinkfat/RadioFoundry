@@ -12582,6 +12582,12 @@ static void test_nxdn(void)
 
 #endif
 
+#if CONFIG_YSF || CONFIG_M17
+#include "ysf/ysf_codeplug.h"
+static char stored_ysf_call[YSF_CP_CALL_LEN + 1] = "N0CALL";	// YSF's radio-wide record, which M17 shares ("" none)
+void ysf_radio_load(ysf_radio_t *out) { strcpy(out->callsign, stored_ysf_call); }
+#endif
+
 #if CONFIG_M17
 // ---- M17 in the radio core (docs/spec/m17.md 9): the far radio is an M17 engine on the other fake provider, and the
 // voice is Codec 2's on both sides ----
@@ -12660,6 +12666,16 @@ static void mfar_call(const char *dst, uint8_t can, uint16_t type)
 	CHECK(m17_engine_tx_prepare(&mfar) && m17_engine_tx_go(&mfar));
 }
 
+// The codec's side (core/m17/m17_codeplug.c, tested in m17CodeplugTest): a stored channel's settings, by number
+static m17_chan_t stored_m17[NCH + 1];
+bool m17_chan_load(uint16_t number, const channel_t *ch, m17_chan_t *out)
+{
+	if (ch->kind != CODEPLUG_KIND_M17 || number < 1 || number > NCH)
+		return false;
+	*out = stored_m17[number];
+	return true;
+}
+
 static void m17_set(const char *call, const char *dst, uint8_t can)
 {
 	radio_m17_settings_t s = { .rx_can = can, .tx_can = can == RADIO_M17_CAN_ANY ? 0 : can };
@@ -12698,6 +12714,7 @@ static void test_m17_tx(void)
 
 	m17_start();
 	// Without a callsign, or with a destination that is none, nothing keys
+	stored_ysf_call[0] = '\0';
 	m17_set("", "", 0);
 	run(50);
 	keyed0 = hw.tx_calls;
@@ -12706,6 +12723,7 @@ static void test_m17_tx(void)
 	run(100);
 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_NO_CALLSIGN && hw.tx_calls == keyed0);
 	req(RREQ_PTT, 0);
+	strcpy(stored_ysf_call, "N0CALL");
 	m17_set("@ALL", "", 0);
 	run(50);
 	CHECK(v->flags & RADIO_M17_NO_CALL);		// (an address, but no source)
@@ -12897,6 +12915,82 @@ static void test_m17_rx(void)
 	aud.feed = false;
 }
 
+// Stored M17 channels: each its own destination and access numbers, over the settings; what is set for now goes with the
+// channel; our callsign is the codeplug's
+static void test_m17_stored(void)
+{
+	const radio_m17_view_t *v = &sm.view.m17;
+	radio_m17_settings_t s;
+
+	setup_codeplug();
+	for (uint16_t n = 2; n <= 3; n++) {
+		add(n, n == 2 ? "M17 A" : "M17 B", 446000000 + n * 50000u, RADIO_MODE_DMR, false, 2);
+		chans[n].kind = CODEPLUG_KIND_M17;
+		chans[n].system = 0xFF;
+	}
+	stored_m17[2] = (m17_chan_t){ .tx_can = 5, .rx_can = 6, .dst = "N1ABC" };
+	stored_m17[3] = (m17_chan_t){ .tx_can = 0, .rx_can = RADIO_M17_CAN_ANY };
+	air_nofit = false;
+	memset(fair, 0, sizeof(fair));
+	strcpy(stored_ysf_call, "N0CALL");
+	start();
+	aud.feed = true;
+	m17_set("", "SETTING", 9);
+	req(RREQ_ZONE_POS, 1);
+	run(200);
+	CHECK(sm.view.channel_number == 2 && sm.view.ch.mode == RADIO_MODE_M17 && radio_m17_running());
+	CHECK(!strcmp(v->talk, "N1ABC") && v->tx_can == 5 && v->rx_can == 6 && !(v->flags & (RADIO_M17_NO_CALL | RADIO_M17_NO_DST)));
+	// On air: the channel's destination and access number, the codeplug's callsign
+	mfar_begin("@ALL", 0, M17_TYPE_VOICE_CLEAR);
+	mheard.starts = 0;
+	req(RREQ_PTT, 1);
+	run(600);
+	CHECK(sm.view.state == RS_TX && mheard.starts == 1);
+	{
+		char src[M17_ADDR_TEXT], dst[M17_ADDR_TEXT];
+
+		CHECK(m17_addr_decode(mheard.call.lsf.src, src) && !strcmp(src, "N0CALL"));
+		CHECK(m17_addr_decode(mheard.call.lsf.dst, dst) && !strcmp(dst, "N1ABC") && m17_type_can(mheard.call.lsf.type) == 5);
+	}
+	req(RREQ_PTT, 0);
+	run(600);
+	// For now, on this channel
+	radio_m17_settings(&s);
+	s.temp_chan = 2;
+	s.temp = (m17_chan_t){ .tx_can = 1, .rx_can = 2, .dst = "N2ABC" };
+	radio_req_m17_settings(&s);
+	run(50);
+	CHECK(!strcmp(v->talk, "N2ABC") && v->tx_can == 1 && v->rx_can == 2);
+	req(RREQ_ZONE_POS, 2);
+	run(200);
+	CHECK(sm.view.channel_number == 3 && !strcmp(v->talk, "@ALL") && v->tx_can == 0 && v->rx_can == RADIO_M17_CAN_ANY);
+	req(RREQ_ZONE_POS, 1);
+	run(200);
+	CHECK(sm.view.channel_number == 2 && !strcmp(v->talk, "N1ABC") && v->tx_can == 5);
+	// A callsign longer than an M17 address is none: never cut short to another's
+	strcpy(stored_ysf_call, "N0CALL/P12");
+	radio_m17_settings(&s);
+	radio_req_m17_settings(&s);
+	run(50);
+	CHECK((v->flags & RADIO_M17_NO_CALL) != 0);
+	strcpy(stored_ysf_call, "N0CALL");
+	// A board that doesn't carry M17 parks the channel
+	air_nofit = true;
+	start();
+	req(RREQ_ZONE_POS, 1);
+	run(200);
+	CHECK(sm.view.ch.mode != RADIO_MODE_M17 && !radio_m17_running());
+	req(RREQ_PTT, 1);
+	run(100);
+	CHECK(!hw.keyed);
+	req(RREQ_PTT, 0);
+	air_nofit = false;
+	m17_engine_end(&mfar);
+	mfar_running = false;
+	aud.feed = false;
+	run(100);
+}
+
 #if CONFIG_SCAN
 // A scan holds on a call already running with our access number, and passes one with another
 static void test_m17_scan(void)
@@ -13010,8 +13104,6 @@ bool ysf_chan_save(uint16_t number, const channel_t *ch, const ysf_chan_t *c)
 	stored_ysf[number] = *c;
 	return codeplug_set_channel(number, ch);
 }
-static char stored_ysf_call[YSF_CP_CALL_LEN + 1] = "N0CALL";	// the radio-wide record's callsign ("" none)
-void ysf_radio_load(ysf_radio_t *out) { strcpy(out->callsign, stored_ysf_call); }
 void ysf_radio_encode(const ysf_radio_t *r, uint8_t out[YSF_CP_CALL_LEN]) { memcpy(out, r->callsign, YSF_CP_CALL_LEN); }
 
 #if CONFIG_P25
@@ -17010,6 +17102,7 @@ int main(void)
 #if CONFIG_M17
 	test_m17_tx();
 	test_m17_rx();
+	test_m17_stored();
 #if CONFIG_SCAN
 	test_m17_scan();
 #endif
