@@ -127,6 +127,7 @@ Receive:
 | Prior frame | a mode with an `rx_prior` hook and a history buffer (`air_framer_prior`) gets, at each lock, the frame's worth of symbols before the locked frame: a call's first frame whose sync was lost. NXDN reads the LICH, SACCH and FACCH1 of that frame, and the call layer uses them only with a confirmed frame, for a call not yet started: a header starts the call, a superframe's first SACCH counts as its first part |
 | Coasting | a frame whose sync is missed is placed by counting, up to the mode's limit; then the mode is told the signal is lost |
 | Gaps | a chunk that says symbols were lost, or no signal, ends the lock |
+| Time | a mode whose calls outlive a lost lock (M17) has two more hooks: `rx_tick` after every chunk, with the time behind it, and `rx_end` when the receiver stops for our own transmission |
 
 Transmit: the mode sends everything on air as symbols, its preamble and end marker included. The framer packs them
 into the provider's chunks, doubles them for `AIR_FIT_RATE_DOUBLED`, and fills the last chunk with idle symbols

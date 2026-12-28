@@ -55,6 +55,10 @@ typedef struct {
 	// k at index k of f->hard for k >= from (below from: the new frame's start); from = frame_syms when none are
 	// held. NULL = not wanted; needs a history buffer (air_framer_prior)
 	void (*rx_prior)(const air_frame_t *f, uint16_t from, void *ctx);
+	// For a mode whose calls outlive a lost sync (both may be NULL). After every chunk, one without a signal too: t_us
+	// is the time behind its last symbol. And the receiver stops (air_framer_rx_end), whether or not it was locked
+	void (*rx_tick)(uint32_t t_us, void *ctx);
+	void (*rx_end)(void *ctx);
 } air_mode_t;
 
 typedef struct {

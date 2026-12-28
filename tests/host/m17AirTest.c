@@ -179,7 +179,6 @@ static void on_chunk(const air_chunk_t *c, void *ctx)
 	for (uint16_t i = 0; i < c->nsyms && nrx < sizeof rxs; i++)
 		rxs[nrx++] = air_sym_get(c->hard, i);
 	air_framer_rx(&fr, c);
-	m17_call_rx_tick(&rx, c->t_us + c->nsyms * 1000000u / 4800u);
 }
 
 static double run(const chan_t *c)

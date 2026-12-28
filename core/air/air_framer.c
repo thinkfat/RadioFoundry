@@ -582,6 +582,14 @@ void air_framer_rx_end(air_framer_t *fr)
 {
 	drop(fr);
 	air_framer_rx_reset(fr);
+	if (fr->mode->rx_end)
+		fr->mode->rx_end(fr->ctx);
+}
+
+static void chunk_done(air_framer_t *fr, uint32_t t_us)
+{
+	if (fr->mode->rx_tick)
+		fr->mode->rx_tick(t_us, fr->ctx);
 }
 
 __attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
@@ -590,8 +598,10 @@ __attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
 		// The count from the last sync means nothing across a hole
 		drop(fr);
 		fr->run = 0;
-		if (c->flags & AIR_CHUNK_NO_SIGNAL)
+		if (c->flags & AIR_CHUNK_NO_SIGNAL) {
+			chunk_done(fr, c->t_us);
 			return;
+		}
 	}
 	fr->soft_in = fr->soft_out = c->soft != NULL;
 	fr->rssi_dbm = c->rssi_dbm;
@@ -599,6 +609,7 @@ __attribute__((hot)) void air_framer_rx(air_framer_t *fr, const air_chunk_t *c)
 		fr->t_sym = c->t_us + syms_us(fr, i);
 		rx_sym(fr, air_sym_get(c->hard, i), c->soft ? c->soft[i] : 0, true);
 	}
+	chunk_done(fr, c->t_us + syms_us(fr, c->nsyms));
 }
 
 bool air_framer_locked(const air_framer_t *fr)

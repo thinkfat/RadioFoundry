@@ -200,6 +200,21 @@ static void rx_lost(void *ctx)
 	c->held = false;
 }
 
+// Counts the periods no frame came in, and ends a stream that is gone: the framer losing its lock does not
+static void rx_tick(uint32_t t_us, void *ctx)
+{
+	m17_call_rx_t *c = ctx;
+
+	while (c->stream && (int32_t)(t_us - c->t_next) >= (int32_t)(M17_FRAME_US + TICK_SLACK_US))
+		period_lost(c);
+}
+
+// A call in hand ends with the receiver (our own transmission)
+static void rx_end(void *ctx)
+{
+	stream_close(ctx);
+}
+
 const air_mode_t m17_air_mode = {
 	.name = "M17",
 	.profile = {
@@ -229,6 +244,8 @@ const air_mode_t m17_air_mode = {
 	.head = rx_head,
 	.rx_frame = rx_frame,
 	.rx_lost = rx_lost,
+	.rx_tick = rx_tick,
+	.rx_end = rx_end,
 };
 
 void m17_call_rx_init(m17_call_rx_t *c, const m17_call_sink_t *sink, void *ctx)
@@ -236,17 +253,6 @@ void m17_call_rx_init(m17_call_rx_t *c, const m17_call_sink_t *sink, void *ctx)
 	memset(c, 0, sizeof *c);
 	c->sink = sink;
 	c->ctx = ctx;
-}
-
-void m17_call_rx_tick(m17_call_rx_t *c, uint32_t t_us)
-{
-	while (c->stream && (int32_t)(t_us - c->t_next) >= (int32_t)(M17_FRAME_US + TICK_SLACK_US))
-		period_lost(c);
-}
-
-void m17_call_rx_end(m17_call_rx_t *c)
-{
-	stream_close(c);
 }
 
 // ── Transmit ──

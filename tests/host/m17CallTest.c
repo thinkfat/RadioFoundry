@@ -163,7 +163,6 @@ static void rx_air(uint32_t from, uint32_t to, uint16_t chunk, int noise)
 				  .rssi_dbm = -80, .hard = h, .soft = noise < 0 ? NULL : s };
 		air_framer_rx(&fr, &c);
 		from += n;
-		m17_call_rx_tick(&rx, t0 + (uint32_t)((uint64_t)from * 1000000 / 4800));
 	}
 }
 
@@ -300,8 +299,8 @@ static void test_cut(void)
 	// Our own transmission, a retune
 	rx_begin(false);
 	rx_air(0, 10 * M17_FRAME_SYMS, 0, -1);
-	m17_call_rx_end(&rx);
-	m17_call_rx_end(&rx);
+	air_framer_rx_end(&fr);
+	air_framer_rx_end(&fr);
 	CHECK(got.starts == 1 && got.ends == 1);
 }
 

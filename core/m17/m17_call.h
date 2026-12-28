@@ -65,11 +65,6 @@ typedef struct {
 extern const air_mode_t m17_air_mode;
 
 void m17_call_rx_init(m17_call_rx_t *c, const m17_call_sink_t *sink, void *ctx);
-// After every chunk given to the framer: t_us, the time behind its last symbol. Counts the periods no frame came in
-// and ends a stream that is gone: the framer losing its lock does not
-void m17_call_rx_tick(m17_call_rx_t *c, uint32_t t_us);
-// The receiver stops (a retune, our own transmission): a call in hand ends
-void m17_call_rx_end(m17_call_rx_t *c);
 
 // ── Transmit ──
 typedef struct {
