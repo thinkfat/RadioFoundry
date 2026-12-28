@@ -245,3 +245,21 @@ All three playbacks delivered 104 blocks with zero callback gaps over 30 ms or q
 1,444 bytes of stack free. The owner heard the playback and reported clear speech.
 
 These timings are for the floating-point encoder. It is too slow for real-time voice.
+
+## Integer encoder
+
+Build `52920787` moved the pitch search, LPC autocorrelation, and LSP root search to integers. The loopback test ran
+again with the same fixture, the speaker off, TX blocked, and dual watch stopped on an FM channel.
+
+| Measurement | Floating point | Integer |
+|---|---:|---:|
+| Mean encode time per frame | 278.0 ms | 9.5 ms |
+| Longest encode | 302.8 ms | 15.1 ms |
+| Frames at or above 20 ms | 102 | 0 |
+| Pitch and voicing, mean | 231.4 ms | 5.8 ms |
+| Windowing and LPC, mean | 14.0 ms | 1.7 ms |
+| LSP search and packing, mean | 32.6 ms | 2.0 ms |
+
+The times are elapsed, so they include other tasks that ran during a frame. All three playbacks of the decoded result
+delivered 104 blocks with zero callback gaps over 30 ms or queue underruns. The benchmark task had 1,444 bytes of
+stack free. Encoding ran offline: the test did not take live microphone audio or run the modem's transmit path.
