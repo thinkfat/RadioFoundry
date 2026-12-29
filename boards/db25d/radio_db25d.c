@@ -1031,7 +1031,7 @@ const hal_radio_t db25d_radio = {
 #if CONFIG_REF_TRIM
 	.ref_trim = ref_trim,
 #endif
-	.mic_m17_db = 3,	// speech was too low off air without any, too loud at 9 (hardware-db25d.md 4.11); no complaint about the other modes
+	.mic_m17_db = 6,	// speech was too low off air at 3, too loud at 9 (hardware-db25d.md 4.11); no complaint about the other modes
 	.tx_drive_level = tx_drive_level,
 	.tx_drive = tx_drive,
 	.tx_drive_top = tx_drive_top,
