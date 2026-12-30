@@ -390,7 +390,7 @@ encoders gets its own input gain on top of the board's, under the same limiter:
 | Mode | Codec input gain | Decoded over input and board gain (host, test speech) |
 |---|---|---|
 | DMR, NXDN, YSF DN | none (the codec's own lift, about +14 dB, measured on air) | 0 to -1 dB at the codec's input (the high-pass) |
-| M17 | `M17_VOICE_CODEC_DB` 9 (`core/m17/m17Voice.h`) | +9.3 to +9.4 dB |
+| M17 | `M17_VOICE_CODEC_DB` 0 in this test build (`core/m17/m17Voice.h`) | about 0 dB |
 | P25, YSF VW | `IMBE_VOICE_CODEC_DB` 11 (`core/imbe/imbeVoice.h`) | +8.9 to +9.1 dB |
 
 Before these gains M17 and P25 decoded 8 to 20 dB under DMR off air on every radio. `tests/host/voiceLevel.h` holds

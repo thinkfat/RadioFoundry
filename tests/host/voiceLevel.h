@@ -27,7 +27,8 @@
 // off. P25 4 dB under: the single overs put
 // P25 8 to 16 dB under DMR depending on the radio, and the middle of that keeps the radio with the smallest gap from
 // running into the limiter; settled by overs of the same recorded speech
-#define VOICE_LEVEL_M17_OVER_DMR_DB	(-4.5)
+// This test build has no M17 codec gain (M17_VOICE_CODEC_DB 0): another 9 dB down
+#define VOICE_LEVEL_M17_OVER_DMR_DB	(-13.5)
 #define VOICE_LEVEL_P25_OVER_DMR_DB	(-4.0)
 #define VOICE_LEVEL_TOL_DB	2.0
 // No decoded sample over this: -1 dBFS
