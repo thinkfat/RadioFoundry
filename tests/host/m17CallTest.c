@@ -411,6 +411,45 @@ static void test_noise(void)
 	CHECK(starts == 0);
 }
 
+// Who speaks: the source, or behind a repeater or gateway what META says
+static void test_parties(void)
+{
+	m17_lsf_t l;
+	m17_parties_t p;
+
+	memset(&l, 0, sizeof l);
+	CHECK(m17_addr_encode("N0GATE  H", l.src) && m17_addr_encode("@ALL", l.dst));
+	CHECK(m17_addr_encode("N1ABC D", l.meta) && m17_addr_encode("M17-TST D", l.meta + M17_ADDR_BYTES));
+	l.type = M17_TYPE_VOICE_CLEAR | M17_META_CALLSIGNS << M17_TYPE_SUB_POS;
+	m17_call_parties(&l, &p);
+	CHECK(p.caller == l.meta && p.via == l.src && p.reflector == l.meta + M17_ADDR_BYTES);
+	l.type = 0x7945;	// a gateway's on the air: reserved bits set
+	m17_call_parties(&l, &p);
+	CHECK(p.caller == l.meta && p.via == l.src && p.reflector == l.meta + M17_ADDR_BYTES);
+
+	// The same bytes under another META type, or encrypted, name nobody
+	static const uint16_t others[] = { 0u << M17_TYPE_SUB_POS, 1u << M17_TYPE_SUB_POS, 3u << M17_TYPE_SUB_POS,
+		M17_META_CALLSIGNS << M17_TYPE_SUB_POS | 1u << M17_TYPE_CRYPT_POS,
+		M17_META_CALLSIGNS << M17_TYPE_SUB_POS | 2u << M17_TYPE_CRYPT_POS };
+	for (unsigned i = 0; i < sizeof others / sizeof others[0]; i++) {
+		l.type = (uint16_t)(M17_TYPE_VOICE_CLEAR | others[i]);
+		m17_call_parties(&l, &p);
+		CHECK(p.caller == l.src && p.via == NULL && p.reflector == NULL);
+	}
+
+	// Repeated locally, or an echo: no reflector. An originator that is no callsign: the source stays
+	l.type = M17_TYPE_VOICE_CLEAR | M17_META_CALLSIGNS << M17_TYPE_SUB_POS;
+	memset(l.meta + M17_ADDR_BYTES, 0, M17_ADDR_BYTES);
+	m17_call_parties(&l, &p);
+	CHECK(p.caller == l.meta && p.via == l.src && p.reflector == NULL);
+	memset(l.meta, 0, M17_ADDR_BYTES);
+	m17_call_parties(&l, &p);
+	CHECK(p.caller == l.src && p.via == NULL && p.reflector == NULL);
+	memset(l.meta, 0xFF, M17_ADDR_BYTES);
+	m17_call_parties(&l, &p);
+	CHECK(p.caller == l.src && p.via == NULL);
+}
+
 int main(void)
 {
 	test_clean();
@@ -422,6 +461,7 @@ int main(void)
 	test_next_caller();
 	test_meta();
 	test_types();
+	test_parties();
 	test_noise();
 	if (failures) {
 		printf("m17CallTest: %u FAILED\n", failures);

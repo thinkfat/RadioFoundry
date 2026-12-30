@@ -291,10 +291,19 @@ bool radio_m17_poll(radio_m17_view_t *v)
 				n.flags |= RADIO_M17_NOT_VOICE;
 		}
 		if (ev.rx_calls != 0) {
+			m17_parties_t who;
+
 			n.can = m17_type_can(ev.rx.lsf.type);
 			memset(n.src, 0, sizeof n.src);
 			memset(n.dst, 0, sizeof n.dst);
-			(void)m17_addr_decode(ev.rx.lsf.src, n.src);	// no text form: empty
+			memset(n.via, 0, sizeof n.via);
+			memset(n.reflector, 0, sizeof n.reflector);
+			m17_call_parties(&ev.rx.lsf, &who);
+			(void)m17_addr_decode(who.caller, n.src);	// no text form: empty
+			if (who.via != NULL)
+				(void)m17_addr_decode(who.via, n.via);
+			if (who.reflector != NULL)
+				(void)m17_addr_decode(who.reflector, n.reflector);
 			(void)m17_addr_decode(ev.rx.lsf.dst, n.dst);
 		}
 	}

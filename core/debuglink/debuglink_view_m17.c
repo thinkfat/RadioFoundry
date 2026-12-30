@@ -24,6 +24,7 @@ void debuglink_view_m17(const radio_view_t *v, dl_text_t *t)
 		(m->flags & RADIO_M17_LATE) != 0, (m->flags & RADIO_M17_NOT_VOICE) != 0);
 	dl_text(t, "m17.src=%s\nm17.dst=%s\nm17.can=%u\nm17.tx=%u\nm17.deny=%u\n", m->src, m->dst, m->can, m->tx,
 		v->tx_deny);
+	dl_text(t, "m17.via=%s\nm17.reflector=%s\n", m->via, m->reflector);
 	// Why PTT would be refused; the channel's in force: our callsign, whom PTT calls, the access numbers; then the
 	// settings (the VFO's, and a callsign set in place of the codeplug's)
 	radio_m17_callsign(own);

@@ -12876,6 +12876,21 @@ static void test_m17_rx(void)
 	CHECK(aud.peak > 1000 && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
 	CHECK(!(v->flags & (RADIO_M17_RX | RADIO_M17_PLAYED)) && !strcmp(v->src, "N1ABC"));	// the last call stays
 
+	// Relayed by a gateway from a reflector: the originator is the caller. The next call without META names is its source's
+	mfar_begin("@ALL", 3, M17_TYPE_VOICE_CLEAR | M17_META_CALLSIGNS << M17_TYPE_SUB_POS);
+	CHECK(m17_addr_encode("N2XYZ D", mfar.cfg.tx.meta) && m17_addr_encode("M17-TST D", mfar.cfg.tx.meta + M17_ADDR_BYTES));
+	CHECK(m17_engine_tx_prepare(&mfar) && m17_engine_tx_go(&mfar));
+	run(600);
+	CHECK((v->flags & RADIO_M17_PLAYED) && !strcmp(v->src, "N2XYZ D") && !strcmp(v->dst, "@ALL"));
+	CHECK(!strcmp(v->via, "N1ABC") && !strcmp(v->reflector, "M17-TST D"));
+	m17_engine_tx_stop(&mfar);
+	run(800);
+	mfar_call("@ALL", 3, M17_TYPE_VOICE_CLEAR);
+	run(600);
+	CHECK(!strcmp(v->src, "N1ABC") && !v->via[0] && !v->reflector[0]);
+	m17_engine_tx_stop(&mfar);
+	run(800);
+
 	// Another access number: shown, not played, until ours is changed to it
 	imbeVoiceGetStats(&a);
 	mfar_call("N0CALL", 4, M17_TYPE_VOICE_CLEAR);

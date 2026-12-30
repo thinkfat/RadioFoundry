@@ -269,6 +269,7 @@ static const flow_t flows[] = {
 	// M17 (m17.md 9): whom PTT calls on the talk line, the access number heard in the chips; a call names both ends
 	{ "M17 channel shows its mode", "dlmode:m17", "", "mode=m17 screen=home shows=M17 shows=@ALL shows=RX_CAN_0 hides=No_tone hides=SQ5", 0, false },
 	{ "M17 home: a call", "dlmode:m17", "m17rx:N1ABC,@ALL,0", "screen=home shows=N1ABC", 0, false },
+	{ "M17 home: a call from a reflector", "dlmode:m17", "m17rx:N1ABC,@ALL,0,r", "screen=home shows=N1ABC shows=M17-T_D", 0, false },
 	{ "M17 home: another access number", "dlmode:m17", "m17rx:N1ABC,@ALL,3,o", "screen=home shows=Other_CAN:_not_played hides=N1ABC", 0, false },
 	{ "M17 home: not voice", "dlmode:m17", "m17rx:N1ABC,@ALL,0,v", "screen=home shows=Not_voice:_not_played", 0, false },
 	{ "M17 home: the caller not known yet", "dlmode:m17", "m17rx:?,@ALL,0", "screen=home shows=?", 0, false },

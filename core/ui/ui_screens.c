@@ -2393,7 +2393,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
 		c->not_voice = (v->m17.flags & RADIO_M17_NOT_VOICE) != 0;
 		c->sub = UI_CALL_PLAIN;
 		c->call = v->m17.src;
-		c->to = v->m17.dst;
+		c->to = v->m17.reflector[0] ? v->m17.reflector : v->m17.dst;	// a reflector's calls all go to @ALL
 		return true;
 	}
 #endif

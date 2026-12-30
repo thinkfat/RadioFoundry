@@ -7,6 +7,7 @@
 // chance match, so its loss of lock doesn't end a call: the call counts frame periods on the symbol clock and goes on
 // when the stream is found again in time.
 #include "m17_call.h"
+#include "m17_addr.h"
 
 #include <string.h>
 
@@ -66,6 +67,24 @@ static void stream_close(m17_call_rx_t *c)
 	c->stream = false;
 	c->held = false;
 	call_close(c);
+}
+
+void m17_call_parties(const m17_lsf_t *l, m17_parties_t *out)
+{
+	const uint8_t *origin = l->meta, *reflector = l->meta + M17_ADDR_BYTES;
+	m17_addr_kind_t k;
+
+	*out = (m17_parties_t){ .caller = l->src };
+	// Encrypted, META holds the cipher's data and the subtype the key length
+	if ((l->type >> M17_TYPE_CRYPT_POS & 3) != M17_CRYPT_NONE || (l->type >> M17_TYPE_SUB_POS & 3) != M17_META_CALLSIGNS)
+		return;
+	if (m17_addr_kind(origin) != M17_ADDR_CALLSIGN)
+		return;		// the field is always there: without it the source is all we know
+	out->caller = origin;
+	out->via = l->src;
+	k = m17_addr_kind(reflector);
+	if (k == M17_ADDR_CALLSIGN || k == M17_ADDR_HASH)
+		out->reflector = reflector;
 }
 
 // The link setup data collected from the LICHs is whole

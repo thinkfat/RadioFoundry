@@ -20,6 +20,16 @@ typedef struct {
 	int16_t rssi_dbm;	// 0 unknown
 } m17_call_t;
 
+// Who a call is from. A repeater or gateway puts its own callsign in the source field and, in META, who it relays and
+// for reflector traffic the reflector. Each points into l, or is NULL
+typedef struct {
+	const uint8_t *caller;		// the station that speaks, as far as the call says
+	const uint8_t *via;		// the repeater or gateway that relays it
+	const uint8_t *reflector;
+} m17_parties_t;
+
+void m17_call_parties(const m17_lsf_t *l, m17_parties_t *out);
+
 typedef struct {
 	// A call begins once its link setup data is known (a late entry takes six frames), changes its META, ends
 	void (*start)(const m17_call_t *call, void *ctx);

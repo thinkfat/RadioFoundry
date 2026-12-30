@@ -36,6 +36,7 @@
 #define M17_TYPE_SIGNED		0x0800u
 #define M17_DATA_VOICE		2u		// Codec 2 at 3200 bit/s
 #define M17_CRYPT_NONE		0u
+#define M17_META_CALLSIGNS	2u		// META type: a repeater's or gateway's extended callsigns
 
 typedef struct {
 	uint8_t dst[M17_ADDR_BYTES], src[M17_ADDR_BYTES];	// encoded addresses, as on air

@@ -550,6 +550,9 @@ from current settings**), or any channel: press **OK** on its Mode until it says
   switched off. To keep it, change it in the channel's settings.
 - During a call Home shows who calls whom. "Other CAN: not played" is a call with another access number; "Not voice: not
   played" carries data or a voice the radio can't decode.
+- Through a hotspot or repeater, Home and Recent show the station that speaks, not the hotspot, if the hotspot sends its
+  callsign along. For a call from a reflector Home also shows the reflector's name instead of `@ALL`. A bridge from another
+  network may give only its own callsign.
 - Calls heard go into **Recent**.
 
 ### Your radio ID

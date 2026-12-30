@@ -39,7 +39,8 @@
 //   ysftxgps:on|nofix|off       our position in our DN calls: on with a position, on without one, off
 //   ysfend                      the YSF call heard ends
 //   m17                         this radio runs M17
-//   m17rx:<src>,<dst>,<can>[,o|v]  an M17 call: o another access number (not played), v not voice (not played)
+//   m17rx:<src>,<dst>,<can>[,o|v|r]  an M17 call: o another access number (not played), v not voice (not played),
+//     r relayed from the reflector M17-T D
 //   m17end                      the M17 call heard ends
 //   chkind:<n>,p25|p25tr|nxdn|aes|ysf|m17[,<name>]  a stored tagged channel (0 = current; p25tr a trunked P25 one), with an
 //                       optional name (_ = space)
@@ -4546,7 +4547,8 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		view.m17.flags = (uint8_t)(RADIO_M17_ON | RADIO_M17_RX | (kind == 'v' ? RADIO_M17_NOT_VOICE : 0) |
-			(kind == 'p' ? RADIO_M17_PLAYED : 0));
+			(kind == 'p' || kind == 'r' ? RADIO_M17_PLAYED : 0));
+		strcpy(view.m17.reflector, kind == 'r' ? "M17-T D" : "");
 		strcpy(view.m17.src, strcmp(src, "?") == 0 ? "" : src);
 		strcpy(view.m17.dst, dst);
 		view.m17.can = (uint8_t)can;

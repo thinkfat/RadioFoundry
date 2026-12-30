@@ -118,7 +118,8 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
   another DG-ID shows "Other DG-ID: not played", one whose voice the radio doesn't play (VW without the full-rate vocoder) "Not DN voice: not played". The talk line
   shows the DG-ID PTT sends and what goes out ("TX DG 00 DN", "DN+GPS" with our position, "VW"), or "No callsign" in the warning color while PTT is refused for want of one;
   the chips show the power and the DG-ID heard ("RX DG 00"). The radio ID is not on Home ([ysf.md](ysf.md) 6.5).
-- M17 Home names the caller and whom it calls ("N1ABC → @ALL"; the caller alone where both don't fit). A call with another
+- M17 Home names the caller and whom it calls ("N1ABC → @ALL"; the caller alone where both don't fit). A call relayed from a reflector names the station that speaks and the reflector
+  ("N1ABC D → M17-TST D"). A call with another
   channel access number (CAN) shows "Other CAN: not played", one that carries no voice we can decode "Not voice: not
   played". Idle, the last caller and its age. The talk line shows whom PTT calls, or in the warning color "No callsign" or
   "Bad destination" while PTT is refused for it; the chips show the power and the access number heard ("RX CAN 0", "RX CAN

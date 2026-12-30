@@ -48,7 +48,9 @@ typedef struct {
 	uint8_t can;		// the call's channel access number
 	uint8_t rx_can, tx_can;	// in force
 	uint16_t fit;		// what the board's provider gives M17 (AIR_FIT_*), 0: nothing
-	char src[RADIO_M17_ADDR_LEN + 1], dst[RADIO_M17_ADDR_LEN + 1];
+	char src[RADIO_M17_ADDR_LEN + 1], dst[RADIO_M17_ADDR_LEN + 1];	// src: who speaks, also when relayed
+	char via[RADIO_M17_ADDR_LEN + 1];	// the repeater or gateway that relays the call, "" none known
+	char reflector[RADIO_M17_ADDR_LEN + 1];	// the reflector it comes from, "" none
 	char talk[RADIO_M17_ADDR_LEN + 1];	// whom PTT calls
 } radio_m17_view_t;
 
