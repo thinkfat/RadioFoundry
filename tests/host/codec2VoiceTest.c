@@ -104,7 +104,7 @@ static void test_hold(void)
 	imbeVoiceEnd();
 }
 
-// The codec's own gain on top of the mic gain, the start muted, and what was encoded before the operator let go
+// The mic gain, the start muted, and what was encoded before the operator let go
 static void test_mic_and_last(void)
 {
 	int16_t mic[CODEC2_3200_SAMPLES], spk[CODEC2_3200_SAMPLES], loud[CODEC2_3200_SAMPLES], level_buf[CODEC2_3200_SAMPLES];
@@ -112,12 +112,12 @@ static void test_mic_and_last(void)
 	miclimit_t lim;
 	imbe_voice_stats_t s;
 
-	imbeVoiceSetMicGainQ8(miclimit_db_q8(6));
+	imbeVoiceSetMicGainQ8(miclimit_db_q8(10));
 	codec2_voice_begin(&mem, 2, IMBE_VOICE_TX_QUEUE);
 	imbeVoiceTxHold(4);
-	imbeVoiceTxMic(miclimit_db_q8(6), 2);
+	imbeVoiceTxMic(2);
 	for (unsigned over = 0; over < 2; over++) {
-		const uint16_t gain = (uint16_t)(511u * 511u / 256u);	// 6 dB twice
+		const uint16_t gain = miclimit_db_q8(10);
 
 		codec2_3200_encoder_reset(&enc);
 		miclimit_reset(&lim, gain);
@@ -145,7 +145,8 @@ static void test_mic_and_last(void)
 		CHECK(!imbeVoiceTxLast(f) && !imbeVoiceTxNext(f), "a frame too many");
 	}
 	imbeVoiceGetStats(&s);
-	CHECK(s.tx_mic_peak > 15000 && s.tx_mic_peak <= MICLIMIT_CEILING, "peak %u of 4000 x 4", (unsigned)s.tx_mic_peak);
+	// (the offset's high-pass tilts the test tone's edges: up to a quarter over 4000)
+	CHECK(s.tx_mic_peak > 12000 && s.tx_mic_peak < 16500, "peak %u of 4000 x 3.16", (unsigned)s.tx_mic_peak);
 	// A quiet microphone on a large offset: nothing of it is heard, at the start or later
 	imbeVoiceTxHold(0);
 	imbeVoiceResetStats();
@@ -159,13 +160,13 @@ static void test_mic_and_last(void)
 	imbeVoiceGetStats(&s);
 	CHECK(s.tx_mic_peak > 0 && s.tx_mic_peak < 40, "peak %u of an offset", (unsigned)s.tx_mic_peak);
 	mic_block(mic, 0);
-	// The gain, the mute and the offset's removal are this codec's only: the next begin has none
+	// The mute and the offset's removal are this codec's only: the next begin has none
 	codec2_voice_begin(&mem, 2, IMBE_VOICE_TX_QUEUE);
 	imbeVoiceResetStats();
 	imbeVoiceTx(true);
 	imbeVoiceAudioBlock(mic, spk, NULL);
 	imbeVoiceGetStats(&s);
-	CHECK(s.tx_mic_peak > 7000 && s.tx_mic_peak < 8500, "peak %u of 4000 x 2", (unsigned)s.tx_mic_peak);
+	CHECK(s.tx_mic_peak > 12000 && s.tx_mic_peak < 13500, "peak %u of 4000 x 3.16", (unsigned)s.tx_mic_peak);
 	imbeVoiceTx(false);
 	imbeVoiceEnd();
 	imbeVoiceSetMicGainQ8(MICLIMIT_UNITY);

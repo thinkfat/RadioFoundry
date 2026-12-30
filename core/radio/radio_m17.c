@@ -5,7 +5,6 @@
 #if CONFIG_M17	// the whole file
 #include <string.h>
 #include "board.h"
-#include "dsp/miclimit.h"
 #include "codeplug/codeplug_modes.h"
 #include "m17/m17_addr.h"
 #include "m17/m17_codeplug.h"
@@ -198,7 +197,7 @@ bool radio_m17_begin(const channel_t *ch, uint16_t number)
 #endif
 	codec2_voice_begin(&mem->voice, PRIME, IMBE_VOICE_TX_QUEUE);
 	imbeVoiceTxHold(TX_HOLD);
-	imbeVoiceTxMic(miclimit_db_q8(board.radio != NULL ? board.radio->mic_m17_db : 0), TX_MUTE);
+	imbeVoiceTxMic(TX_MUTE);
 	params(&cfg);
 	if (!m17_engine_begin(&mem->eng, board.air, &cfg, &hooks, NULL)) {
 		imbeVoiceEnd();

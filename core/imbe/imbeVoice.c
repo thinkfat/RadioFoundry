@@ -34,8 +34,7 @@ static uint8_t rx_seq, rx_end_seq;
 // (head), its consumer the provider's task (tail). Frames of an earlier transmission are dropped by their count
 static uint8_t tx_gen;
 static uint8_t tx_head, tx_tail;
-static uint16_t tx_boost_q8;	// imbeVoiceTxMic, set while the stream is stopped
-static bool tx_level;		// ... it was called: the offset is removed
+static bool tx_level;		// imbeVoiceTxMic was called (while the stream is stopped): the offset is removed
 static int32_t cb_dc;		// the microphone's offset, Q8 (audio task)
 static uint8_t tx_mute, cb_mute;	// ... and the blocks of this transmission still to mute (audio task)
 static uint8_t tx_hold, tx_held;	// imbeVoiceTxHold; the transmission that has passed it (provider's task)
@@ -246,21 +245,12 @@ static void offset_remove(const int16_t *in, int16_t *out)
 	}
 }
 
-// The mic gain with the codec's own on top, within the limiter's range
-static uint16_t tx_gain(void)
-{
-	uint32_t q8 = (uint32_t)LOAD(mic_gain_q8) * tx_boost_q8 / MICLIMIT_UNITY;
-	uint16_t top = miclimit_db_q8(MICLIMIT_DB_MAX);
-
-	return q8 > top ? top : (uint16_t)q8;
-}
-
 // One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate).
 // scaled: the block's speaker half, free while transmitting (it may be mic itself, a stream with one block), so no
 // copy on the stack of the task the encoder runs on
 static void tx_block(uint8_t g, const int16_t *mic, int16_t *scaled)
 {
-	uint16_t gain = tx_gain();
+	uint16_t gain = LOAD(mic_gain_q8);
 	uint32_t peak = 0;
 
 	// The gain with its limiter (as DMR's, ambeVoice.c): a gain that lifts a quiet mic must not clip a loud one, and
@@ -329,7 +319,7 @@ void imbeVoiceAudioBlock(const int16_t *mic, int16_t *spk, void *ctx)
 			stats.tx_mic_muted = 0;
 			cb_mute = tx_mute;
 			cb_dc = 0;
-			miclimit_reset(&cb_limit, tx_gain());
+			miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
 			stats.tx_mic_low_q8 = cb_limit.low_q8;
 			codec->enc_init();
 			cb_primed = cb_playing = false;
@@ -402,7 +392,6 @@ void imbeVoiceBeginCodec(const voice_codec_t *c, imbe_voice_queues_t *m, uint8_t
 	tx_head = tx_tail = 0;
 	tx_gen = cb_tx_gen = 0;
 	tx_hold = tx_held = 0;
-	tx_boost_q8 = MICLIMIT_UNITY;
 	tx_mute = cb_mute = 0;
 	tx_level = false;
 	tx_skip = cb_skip = 0;
@@ -454,9 +443,8 @@ void imbeVoiceTxHold(uint8_t frames)
 	tx_hold = frames < tx_depth ? frames : tx_depth;
 }
 
-void imbeVoiceTxMic(uint16_t boost_q8, uint8_t mute_blocks)
+void imbeVoiceTxMic(uint8_t mute_blocks)
 {
-	tx_boost_q8 = boost_q8;
 	tx_mute = mute_blocks;
 	tx_level = true;
 }

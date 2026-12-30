@@ -12768,8 +12768,9 @@ static void test_m17_tx(void)
 	// Two seconds: what the far radio hears is what the encoder makes of the microphone, from the first block on
 	m17_set("N0CALL", "N1ABC", 7);
 	run(1000);		// (the refusal's beep ends)
-	// The board's own gain for M17, taken as the engine starts
-	fake_radio.mic_m17_db = 6;
+	// The Mic gain setting holds for M17 as for every digital mode, with nothing on top
+	const uint8_t step = radio_mic_gain();
+	radio_set_mic_gain(8);
 	req(RREQ_MODE, RADIO_MODE_FM);
 	run(100);
 	req(RREQ_MODE, RADIO_MODE_M17);
@@ -12793,7 +12794,7 @@ static void test_m17_tx(void)
 	CHECK(sm.view.state == RS_IDLE && !hw.keyed && v->tx == AIR_TX_IDLE && mheard.ends == 1 && mheard.lost == 0);
 	// The preamble and link setup frame are 80 ms of air, less than the provider wants queued: a few frames of silence
 	// come first. The microphone follows whole, its first 80 ms muted (they click), to the last block encoded
-	const uint16_t gain = (uint16_t)((uint32_t)radio_mic_pcm_q8() * miclimit_db_q8(6) / 256u);
+	const uint16_t gain = miclimit_db_q8(6);
 
 	codec2_3200_encoder_reset(&enc);
 	miclimit_reset(&lim, gain);
@@ -12847,6 +12848,7 @@ static void test_m17_tx(void)
 	req(RREQ_MODE, RADIO_MODE_FM);
 	run(100);
 	aud.feed = false;
+	radio_set_mic_gain(step);
 }
 
 static void test_m17_rx(void)
