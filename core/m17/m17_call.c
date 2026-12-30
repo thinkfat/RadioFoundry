@@ -26,6 +26,48 @@ enum { K_BAD, K_LSF, K_STREAM };
 #define PROOF_LICH_ERRS	6	// ... and its LICH
 
 // ── Calls ──
+void m17_call_parties(const m17_lsf_t *l, m17_parties_t *out)
+{
+	const uint8_t *origin = l->meta, *reflector = l->meta + M17_ADDR_BYTES;
+	m17_addr_kind_t k;
+
+	*out = (m17_parties_t){ .caller = l->src };
+	// Encrypted, META holds the cipher's data and the subtype the key length
+	if ((l->type >> M17_TYPE_CRYPT_POS & 3) != M17_CRYPT_NONE || (l->type >> M17_TYPE_SUB_POS & 3) != M17_META_CALLSIGNS)
+		return;
+	if (m17_addr_kind(origin) != M17_ADDR_CALLSIGN)
+		return;		// the field is always there: without it the source is all we know
+	out->caller = origin;
+	out->via = l->src;
+	k = m17_addr_kind(reflector);
+	if (k == M17_ADDR_CALLSIGN || k == M17_ADDR_HASH)
+		out->reflector = reflector;
+}
+
+// Whether link setup data goes on with the call in hand. In the clear, TYPE's subtype names the kind of META and may
+// change with it; encrypted, it is the key length
+static bool same_call(const m17_call_rx_t *c, const uint8_t raw[M17_LSF_BYTES])
+{
+	const uint8_t *was = c->raw;
+	uint16_t diff = (uint16_t)((raw[12] ^ was[12]) << 8 | (raw[13] ^ was[13]));
+
+	if ((was[13] >> M17_TYPE_CRYPT_POS & 3) == M17_CRYPT_NONE)
+		diff &= (uint16_t)~(3u << M17_TYPE_SUB_POS);
+	return c->active && diff == 0 && !memcmp(raw, was, 2 * M17_ADDR_BYTES);
+}
+
+// A META without an originator doesn't take back the one an earlier META of the call named
+static void call_take(m17_call_rx_t *c, const uint8_t raw[M17_LSF_BYTES], bool first)
+{
+	m17_parties_t p;
+
+	memcpy(c->raw, raw, M17_LSF_BYTES);
+	m17_lsf_unpack(raw, &c->call.lsf);
+	m17_call_parties(&c->call.lsf, &p);
+	if (first || p.via != NULL)
+		c->call.who = c->call.lsf;
+}
+
 static void call_close(m17_call_rx_t *c)
 {
 	if (!c->active)
@@ -39,8 +81,7 @@ static void call_open(m17_call_rx_t *c, const uint8_t raw[M17_LSF_BYTES], bool l
 {
 	uint16_t type;
 
-	m17_lsf_unpack(raw, &c->call.lsf);
-	memcpy(c->raw, raw, M17_LSF_BYTES);
+	call_take(c, raw, true);
 	type = c->call.lsf.type;
 	c->call.late = late;
 	c->call.playable = (type >> M17_TYPE_DATA_POS & 3) == M17_DATA_VOICE &&
@@ -69,35 +110,16 @@ static void stream_close(m17_call_rx_t *c)
 	call_close(c);
 }
 
-void m17_call_parties(const m17_lsf_t *l, m17_parties_t *out)
-{
-	const uint8_t *origin = l->meta, *reflector = l->meta + M17_ADDR_BYTES;
-	m17_addr_kind_t k;
-
-	*out = (m17_parties_t){ .caller = l->src };
-	// Encrypted, META holds the cipher's data and the subtype the key length
-	if ((l->type >> M17_TYPE_CRYPT_POS & 3) != M17_CRYPT_NONE || (l->type >> M17_TYPE_SUB_POS & 3) != M17_META_CALLSIGNS)
-		return;
-	if (m17_addr_kind(origin) != M17_ADDR_CALLSIGN)
-		return;		// the field is always there: without it the source is all we know
-	out->caller = origin;
-	out->via = l->src;
-	k = m17_addr_kind(reflector);
-	if (k == M17_ADDR_CALLSIGN || k == M17_ADDR_HASH)
-		out->reflector = reflector;
-}
-
 // The link setup data collected from the LICHs is whole
 static void take_lich(m17_call_rx_t *c)
 {
 	const uint8_t *raw = c->lich.lsf;
-	bool same = c->active && !memcmp(raw, c->raw, 2 * M17_ADDR_BYTES + 2);
+	bool same = same_call(c, raw);
 
 	if (same && !memcmp(raw, c->raw, M17_LSF_BYTES))
 		return;
 	if (same) {		// a new META
-		memcpy(c->raw, raw, M17_LSF_BYTES);
-		m17_lsf_unpack(raw, &c->call.lsf);
+		call_take(c, raw, false);
 		if (c->sink->update)
 			c->sink->update(&c->call, c->ctx);
 		return;

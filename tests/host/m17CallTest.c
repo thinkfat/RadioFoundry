@@ -351,6 +351,73 @@ static void test_meta(void)
 	CHECK(!memcmp(&got.call.lsf, &l, sizeof l));
 }
 
+// A gateway that names the caller, sends a text and leaves META empty by turns, a superframe each: TYPE's subtype changes
+// with it. It is one call, no voice is lost, and the caller stays known
+static void test_meta_types(void)
+{
+	enum { NAME, TEXT, NONE, NAME2 };
+	static const uint8_t turns[2][5] = { { NAME, TEXT, NONE, NAME, TEXT }, { TEXT, NAME, NONE, NAME2, TEXT } };
+
+	for (unsigned i = 0; i < 4; i++) {
+		const uint8_t *turn = turns[i / 2];
+		bool late = i & 1;
+		m17_lsf_t l = lsf_of("N0GATE  H", M17_TYPE_VOICE_CLEAR);
+		uint8_t raw[M17_LSF_BYTES], frame[M17_FRAME_BYTES], v[M17_STREAM_BYTES], caller[M17_ADDR_BYTES];
+		m17_parties_t p;
+		uint32_t stream;
+
+		CHECK(m17_addr_encode(i / 2 ? "W2FBI" : "AB1CD", caller));
+		air_len = 0;
+		m17_frame_preamble(frame);
+		air_put(frame, 0, M17_FRAME_SYMS);
+		stream = air_len + M17_FRAME_SYMS;
+		for (uint16_t n = 0; n < 30; n++) {
+			if (n % 6 == 0) {
+				uint8_t k = turn[n / 6];
+
+				memset(l.meta, 0, sizeof l.meta);
+				l.type = M17_TYPE_VOICE_CLEAR;
+				if (k == TEXT)
+					memcpy(l.meta, "\x11Hello", 6);
+				if (k == NAME || k == NAME2) {
+					l.type |= M17_META_CALLSIGNS << M17_TYPE_SUB_POS;
+					CHECK(m17_addr_encode(k == NAME2 ? "W2FBI" : "AB1CD", l.meta));
+				}
+				m17_lsf_pack(&l, raw);
+			}
+			if (n == 0) {
+				m17_frame_lsf(frame, raw);
+				air_put(frame, 0, M17_FRAME_SYMS);
+			}
+			speech(n, v);
+			m17_frame_stream(frame, raw, n % 6, (uint16_t)(n | (n == 29 ? M17_FN_LAST : 0)), v);
+			air_put(frame, 0, M17_FRAME_SYMS);
+		}
+		rx_begin(false);
+		rx_air(late ? stream : 0, air_len, 0, -1);
+		CHECK(got.starts == 1 && got.ends == 1 && got.call.late == late && got.updates == 4);
+		// Joined late, the first superframe goes by before the call is known
+		CHECK(got.voices == (late ? 25 : 30) && got.lost == 0 && got.wrong == 0);
+		CHECK(!memcmp(&got.call.lsf, &l, sizeof l));
+		m17_call_parties(&got.call.who, &p);
+		CHECK(!memcmp(p.caller, caller, sizeof caller) && p.via && !memcmp(p.via, l.src, sizeof l.src));
+	}
+
+	// Encrypted, the subtype is the key length: another one is another call
+	m17_lsf_t a = lsf_of("AB1CD", M17_TYPE_VOICE_CLEAR | 1 << M17_TYPE_CRYPT_POS), b = a;
+
+	b.type |= 1 << M17_TYPE_SUB_POS;
+	air_len = 0;
+	air_call(&a, 40);
+	air_len = 12 * M17_FRAME_SYMS;
+	uint32_t at = air_len;
+	air_call(&b, 40);
+	rx_begin(false);
+	rx_air(0, at, 48, -1);
+	rx_air(at + 2 * M17_FRAME_SYMS, air_len, 48, -1);
+	CHECK(got.starts == 2 && got.ends == 2);
+}
+
 // What isn't clear voice makes a call without voice; packet mode makes none
 static void test_types(void)
 {
@@ -460,6 +527,7 @@ int main(void)
 	test_cut();
 	test_next_caller();
 	test_meta();
+	test_meta_types();
 	test_types();
 	test_parties();
 	test_noise();

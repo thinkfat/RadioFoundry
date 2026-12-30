@@ -15,6 +15,7 @@
 // ── Receive ──
 typedef struct {
 	m17_lsf_t lsf;
+	m17_lsf_t who;		// for m17_call_parties: the last link setup data that named an originator, else lsf
 	bool late;		// joined after its link setup frame
 	bool playable;		// voice we can decode, in the clear: only then the voice callback runs
 	int16_t rssi_dbm;	// 0 unknown

@@ -298,7 +298,7 @@ bool radio_m17_poll(radio_m17_view_t *v)
 			memset(n.dst, 0, sizeof n.dst);
 			memset(n.via, 0, sizeof n.via);
 			memset(n.reflector, 0, sizeof n.reflector);
-			m17_call_parties(&ev.rx.lsf, &who);
+			m17_call_parties(&ev.rx.who, &who);
 			(void)m17_addr_decode(who.caller, n.src);	// no text form: empty
 			if (who.via != NULL)
 				(void)m17_addr_decode(who.via, n.via);
