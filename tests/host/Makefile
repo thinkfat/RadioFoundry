@@ -965,6 +965,9 @@ TESTS   += tapStreamTest
 tapStreamTest: tapStreamTest.c $(ROOT)/drivers/audio/tap_stream/tap_stream_dsp.c $(ROOT)/drivers/audio/tap_stream/tap_stream_dsp.h
 	$(CC) $(CFLAGS) -I$(ROOT)/drivers -Wshadow -o $@ tapStreamTest.c $(ROOT)/drivers/audio/tap_stream/tap_stream_dsp.c -lm
 # The mic gain and peak limiter before a vocoder's encoder (core/dsp/miclimit.h): DMR's
+TESTS   += micdcTest
+micdcTest: micdcTest.c $(CORE)/dsp/micdc.h
+	$(CC) $(CFLAGS) -Wshadow -o $@ micdcTest.c -lm
 TESTS   += miclimitTest
 miclimitTest: miclimitTest.c $(CORE)/dsp/miclimit.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ miclimitTest.c -lm
@@ -1529,7 +1532,7 @@ paKeyrunTest: paKeyrunTest.c $(CORE)/radio/pa_keyrun.c $(CORE)/radio/pa_keyrun.h
 	$(CC) $(CFLAGS) -Wshadow -o $@ paKeyrunTest.c $(CORE)/radio/pa_keyrun.c
 
 run: run-ambe
-run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeVoiceNoneNoPmTest sigToneTest micGainTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
+run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeVoiceNoneNoPmTest sigToneTest micGainTest micdcTest miclimitTest refTrimTest speakerOutTest paKeyupTest paSweepTest paKeyrunTest
 	./ambeFecTest
 	./ambeVoiceTest
 	./ambeVoiceCaptureTest
@@ -1537,6 +1540,7 @@ run-ambe: ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceNoneTest ambeV
 	./ambeVoiceNoneNoPmTest
 	./sigToneTest
 	./micGainTest
+	./micdcTest
 	./miclimitTest
 	./refTrimTest
 	./speakerOutTest

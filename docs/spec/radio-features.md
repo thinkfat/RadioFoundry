@@ -356,7 +356,8 @@ is encoded at unity gain ([usrp-adpcm.md](usrp-adpcm.md) 8).
 | Board | FM | DMR |
 |---|---|---|
 | with `hal_radio_t.mic_gain` | the board's FM level (for the channel bandwidth, where the board has two) plus (step - 5) x 2 dB, rounded to the board's gain step (a board whose gains span less than the steps gives the lowest steps its lowest gain), at each FM transmit start (on an HR_C6000 or HR_C7000 board, written into the modem's mic gain) | DMR, and P25, NXDN and YSF where the board's codec feeds their encoder: the board's digital level plus the same offset, at each digital transmission start (on an HR_C6000 or HR_C7000 board also at each DMR entry); the PCM gain is the board's `mic_pcm_db` alone |
-| without it | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
+| with `hal_radio_t.mic_gain_fm` (FM's modulator has the microphone on an input of its own) | the board's FM level plus (step - 5) x 2 dB, as far as its chip goes, at each FM transmit start | as without a hook |
+| without either | not changed | the PCM gain is the board's `mic_pcm_db` plus (step - 5) x 2 dB |
 
 **PCM gain.** The mic samples go to DMR's AMBE+2 encoder, the IMBE encoder of P25 and YSF VW, and M17's Codec 2 encoder
 (`ambeVoiceSetMicGainQ8` and `imbeVoiceSetMicGainQ8`, both pushed by `radio_set_mic_gain` with the same gain, the DMR
@@ -376,6 +377,8 @@ keyed (its encoder runs from the header on, on silence until then). The mic stat
 one radio has 24 dB, provisional (its M17 voice decoded off air at -46 dBFS RMS at 12 dB, 2026-11-29; its hardware
 page has the measurements). The table reaches +48 dB (`MICLIMIT_DB_MAX`, the most a 16-bit Q8 gain holds): that
 board's 24, the top step's +10 and a codec's gain, held there (`miclimit_add_db`).
+A board whose codec ADC doesn't sit on zero has the constant offset taken off first (`core/dsp/micdc.h`, a high-pass at
+40 Hz, in the platform's audio path): the limiter sees the whole sample, so an offset would hold the speech down.
 
 **Level per mode.** `mic_pcm_db` is set for DMR: on a board with a reference radio, DMR off air matches it. DMR's
 AMBE+2 codec decodes about 14 dB over its PCM input: on 2026-12-02 overs from three radios with one mic and gain, DMR
@@ -414,7 +417,7 @@ the result to 0-15: steps 0-10 give -3, -3, -2, -1, -1, 0, +1, +1, +2, +3, +3 re
 so the setting doesn't move a host's audio. On an HR_C7000 radio the VOX meter reads the same codec ADC, so the
 board's mic gain also moves the VOX level; the PCM gain doesn't. The HR_C6000 boards read VOX from an MCU ADC level tap
 ahead of the codec, so the setting leaves VOX alone. Without
-`CONFIG_DMR` and without the hook the row is dimmed.
+`CONFIG_DMR` and without a hook the row is dimmed.
 
 ### 3.7 DTMF transmit (CONFIG_DTMF)
 
