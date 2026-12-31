@@ -2314,6 +2314,12 @@ static const flow_t flows_mono[] = {
 // DM-1701 key map only: the top side key, long waits
 static const flow_t flows_k[] = {
 	LONG_MESSAGE_FLOWS
+#if CONFIG_M17
+	{ "M17 receive: the signal line", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,3,voice", "",
+	  "screen=home draws=-84_dBm draws=AB1CD_" GLYPH_ARROW "_All shows=COUNTY_DMR shows=ECHO", 0, false },
+	{ "M17 receive: no signal line where via leaves no room", SIM_M17_STORED_ECHO " m17rx:AB1CD,REF001,3,voice m17via:GW1ABC", "",
+	  "screen=home hides=dBm draws=via_GW1ABC shows=COUNTY_DMR shows=ECHO", 0, false },
+#endif
 	// Dual watch on the side keys: SK2 is A/B pressed, Dual watch held; P1 / P2 (zones) and the knob act on the
 	// selected channel
 	{ "11 dual watch: SK2 pressed is A/B", "quick 7 ctx 3 5 ok", "sk2", "dual=1 sel=B", 1, false },

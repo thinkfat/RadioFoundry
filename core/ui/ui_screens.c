@@ -2588,9 +2588,11 @@ static const char *m17_rx_status(uint8_t state)
 	}
 }
 
-// A receive block grows upward from the hint. Measure its actual lines before drawing adjacent Home content.
-static int __attribute__((noinline)) m17_rx_lines(const radio_m17_view_t *m, bool draw)
+// A receive block grows upward from the hint. Measure its actual lines before drawing adjacent Home content. The signal
+// line goes on top of it when the block then still starts at min_top or below
+static int __attribute__((noinline)) m17_rx_lines(const radio_view_t *v, int min_top, bool draw)
 {
+	const radio_m17_view_t *m = &v->m17;
 	const font_t *f = ui_layout.small;
 	int w = gfx_width();
 	const char *src = m->caller[0] ? m->caller : GLYPH_ELLIPSIS;
@@ -2629,9 +2631,16 @@ static int __attribute__((noinline)) m17_rx_lines(const radio_m17_view_t *m, boo
 	bool split_status = gfx_text_width(f, can) + f->w + gfx_text_width(f, status) > w;
 	int lines = 2 + split_addr + split_status + (m->via[0] != '\0') + (m->meta[0] != '\0');
 	int top = ui_layout.hint_y - lines * f->h;
+	bool signal = top - f->h >= min_top;
+	if (signal)
+		top -= f->h;
 	if (!draw)
 		return top;
 	int y = top;
+	if (signal) {
+		draw_signal_line(f, y, w, v->rssi_dbm);
+		y += f->h;
+	}
 	if (split_addr) {
 		gfx_text(f, 0, y, src, ui_col.rx);
 		gfx_text(f, 0, y += f->h, GLYPH_ARROW, ui_col.rx);
@@ -2969,7 +2978,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 	ui_draw_top(v, s, NULL, NULL);
 #if CONFIG_M17
 	if (m17_receiving(v)) {
-		int top = m17_rx_lines(&v->m17, false);
+		int top = m17_rx_lines(v, ui_layout.chips_y, false);
 
 		if (top >= ui_layout.talk_y)
 			draw_place(v, s);
@@ -2980,7 +2989,7 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
 			if (ui_layout.sep_y >= 0)
 				gfx_hline(0, ui_layout.sep_y, gfx_width(), ui_col.line);
 		}
-		m17_rx_lines(&v->m17, true);
+		m17_rx_lines(v, ui_layout.chips_y, true);
 	} else
 #endif
 	if (s->large_text) {
@@ -3568,11 +3577,12 @@ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
 	ui_draw_top(v, s, NULL, NULL);
 #if CONFIG_M17
 	if (m17_receiving(v)) {
-		int top = m17_rx_lines(&v->m17, false);
+		int panes = L->strip_h + 2 + 2 * L->small->h;	// both sides, a line each
+		int top = m17_rx_lines(v, panes, false);
 
-		if (top - L->strip_h - 2 >= 2 * L->small->h)
+		if (top >= panes)
 			dual_large(v, s, top);
-		m17_rx_lines(&v->m17, true);
+		m17_rx_lines(v, panes, true);
 	} else
 #endif
 	if (s->large_text) {
