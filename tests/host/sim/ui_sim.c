@@ -4668,9 +4668,13 @@ static bool run_token(char *t, char *err, size_t len)
 			return false;
 		}
 		view.state = RS_RX;
+		view.rssi_dbm = -84;
 		view.m17.flags = RADIO_M17_ON | RADIO_M17_RX;
 		view.m17.rx_state = cases[i].state;
 		view.m17.rx_can = (uint8_t)can;
+		for (char *p = src; *p; p++)	// _ = space
+			if (*p == '_')
+				*p = ' ';
 		str_copy(view.m17.caller, sizeof view.m17.caller, src);
 		str_copy(view.m17.dest, sizeof view.m17.dest, dst);
 		view.m17.via[0] = view.m17.meta[0] = '\0';
@@ -4711,6 +4715,15 @@ static bool run_token(char *t, char *err, size_t len)
 	}
 	if (strcmp(t, "m17via") == 0 && arg != NULL) {
 		str_copy(view.m17.via, sizeof view.m17.via, arg);
+		changed();
+		advance(100);
+		return true;
+	}
+	if (strcmp(t, "m17relay") == 0 && arg != NULL) {	// the META names the station (first) behind the relay
+		if (sscanf(arg, "%9[^,],%9s", view.m17.caller, view.m17.via) != 2) {
+			snprintf(err, len, "bad %s", t);
+			return false;
+		}
 		changed();
 		advance(100);
 		return true;

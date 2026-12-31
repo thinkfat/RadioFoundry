@@ -173,7 +173,8 @@ Without anyone heard yet, **#** shows "No calls heard yet".
 ## Recent
 
 **OK**, **3**. Recent lists the last 12 stations heard and calls made, newest first. Calls you made
-start with an arrow. Calls to you are highlighted, and private calls show "you" or "priv". Recent is kept in memory
+start with an arrow. Calls to you are highlighted, and private calls show "you" or "priv". Calls heard in M17 are listed
+by callsign, marked **M17**; they have no actions. Recent is kept in memory
 and starts empty after a restart.
 
 <img src="../ux/screens/160x120i5/recent.png" width="200" alt="Recent">

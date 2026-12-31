@@ -92,6 +92,12 @@
     "M17"
    ]
   },
+  "m17_recent": {
+   "group": "calls",
+   "needs": [
+    "M17"
+   ]
+  },
   "m17_rx": {
    "group": "home",
    "needs": [

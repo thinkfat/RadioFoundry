@@ -541,6 +541,24 @@ static const flow_t flows[] = {
 	  "screen=home hides=AB1CD hides=First_block shows=ECHO", 0, false },
 	{ "M17 receive: via", SIM_M17_STORED_ECHO " m17rx:AB1CD,REF001,3,voice m17via:GW1ABC",
 	  "", "screen=home shows=AB1CD shows=REF001 draws=via_GW1ABC draws=Voice", 0, false },
+	{ "M17 call in Recent", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,3,voice m17end", "ok 3",
+	  "screen=recent count=1 shows=AB1CD shows=M17", 2, false },
+	{ "M17 call in Recent: no actions", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,3,voice m17end", "ok 3 ctx",
+	  "screen=recent toast=No_actions_here", 3, false },
+	{ "M17 in Recent: the station behind a relay", SIM_M17_STORED_ECHO
+	  " m17rx:GW1ABC,ALL,3,voice m17relay:AB1CD,GW1ABC m17end", "ok 3",
+	  "screen=recent count=1 shows=AB1CD hides=GW1ABC", 2, false },
+	{ "M17 in Recent: a relay heard itself before stays", SIM_M17_STORED_ECHO
+	  " m17rx:GW1ABC,ALL,3,voice m17end m17rx:GW1ABC,ALL,3,voice m17relay:AB1CD,GW1ABC m17end", "ok 3",
+	  "screen=recent count=2 shows=AB1CD shows=GW1ABC", 2, false },
+	{ "M17 in Recent: our own call with a hotspot's suffix stays out", SIM_M17_STORED_ECHO
+	  " m17rx:Q0TEST__H,ALL,3,voice m17end m17rx:Q0TESA__H,ALL,3,voice m17end", "ok 3",
+	  "screen=recent count=1 shows=Q0TESA hides=Q0TEST", 2, false },
+	{ "M17 in Recent: the station a hotspot sends on under our callsign", SIM_M17_STORED_ECHO
+	  " m17rx:Q0TEST__H,ALL,3,voice m17relay:AB1CD,Q0TEST__H m17end", "ok 3",
+	  "screen=recent count=1 shows=AB1CD hides=Q0TEST", 2, false },
+	{ "M17 in Recent: not a call on another CAN", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,7,other m17end", "ok 3",
+	  "screen=recent count=0 hides=AB1CD", 2, false },
 	{ "M17 receive: BERT activity", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,3,bert",
 	  "", "screen=home shows=dBm hides=AB1CD hides=Voice", 0, false },
 #if CONFIG_DUAL_WATCH

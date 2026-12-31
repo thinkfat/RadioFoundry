@@ -409,6 +409,10 @@ static char recent_ysf_src[RADIO_YSF_CALL_LEN + 1];	// the caller heard now, in 
 static bool recent_ysf_own;	// ... it is our own
 static bool recent_ysf_open;	// a YSF call is heard, its callsign not yet known
 #endif
+#if CONFIG_M17
+static char recent_m17_src[RADIO_M17_CALL_LEN];	// the caller heard now, in the list (or our own, left out)
+static bool recent_m17_new;	// ... this call made its entry
+#endif
 #endif
 
 uint8_t ui_recent_count(void) { return recent_n; }
@@ -421,7 +425,8 @@ static void recent_add(const ui_recent_t *r)
 	uint8_t i;
 	for (i = 0; i < recent_n; i++)
 		if (recent[i].src == r->src && recent[i].dst == r->dst && recent[i].out == r->out &&
-		    ui_recent_ysf(&recent[i]) == ui_recent_ysf(r) && (!ui_recent_ysf(r) || strcmp(recent[i].name, r->name) == 0))
+		    ui_recent_ysf(&recent[i]) == ui_recent_ysf(r) && ui_recent_m17(&recent[i]) == ui_recent_m17(r) &&
+		    (!ui_recent_call(r) || strcmp(recent[i].name, r->name) == 0))
 			break;
 	ui_recent_t was = { 0 };	// a YSF caller's last position stays with its entry
 	if (i < recent_n && ui_recent_ysf(r))
@@ -468,6 +473,54 @@ static void recent_gps(ui_recent_t *r, const radio_dmr_call_t *c)
 	r->gps_dist_m = c->gps_dist_m;
 	r->gps_bearing = c->gps_bearing;
 }
+
+#if CONFIG_M17
+// Our own callsign, whatever suffix a hotspot put after it
+static bool recent_m17_own(const char *call)
+{
+	char own[RADIO_M17_CALL_LEN];
+	size_t n;
+
+	if (!ui_svc_m17_call_show(own, NULL))
+		return false;
+	n = strcspn(own, " ");
+	return n != 0 && strcspn(call, " ") == n && memcmp(own, call, n) == 0;
+}
+
+// An M17 call: in once its caller is known, then kept fresh. A relay is the caller until the META names the station
+// behind it (radio_m17_view_t.via): the station then takes the entry the relay's callsign just made
+static void recent_m17(const radio_m17_view_t *m)
+{
+	if (!(m->flags & RADIO_M17_RX) || m->rx_state == RADIO_M17_RX_NONE) {
+		recent_m17_src[0] = 0;
+		return;
+	}
+	if (m->caller[0] == 0 || m->rx_state == RADIO_M17_RX_OTHER_CAN)
+		return;
+	if (strcmp(recent_m17_src, m->caller) == 0) {
+		if (recent_n && recent[0].m17 && strcmp(recent[0].name, m->caller) == 0)
+			recent[0].ms = now;
+		return;
+	}
+	if (recent_m17_new && recent_m17_src[0] && strcmp(recent_m17_src, m->via) == 0 && recent_n && recent[0].m17 &&
+	    strcmp(recent[0].name, m->via) == 0)
+		memmove(&recent[0], &recent[1], --recent_n * sizeof recent[0]);
+	str_copy(recent_m17_src, sizeof recent_m17_src, m->caller);
+	recent_m17_new = false;
+	if (recent_m17_own(m->caller))
+		return;
+	ui_recent_t r;
+	memset(&r, 0, sizeof r);
+	r.m17 = true;
+	r.ms = now;
+	str_copy(r.name, sizeof r.name, m->caller);
+	recent_m17_new = true;
+	for (uint8_t i = 0; i < recent_n; i++)
+		if (recent[i].m17 && strcmp(recent[i].name, r.name) == 0)
+			recent_m17_new = false;	// heard before: its entry only moves up
+	recent_add(&r);
+}
+#endif
 
 static void recent_update(const radio_view_t *v)
 {
@@ -536,6 +589,9 @@ static void recent_update(const radio_view_t *v)
 	if (!(y->flags & RADIO_YSF_RX))
 		recent_ysf_src[0] = 0;
 	recent_ysf_open = (y->flags & RADIO_YSF_RX) && !y->src[0];
+#endif
+#if CONFIG_M17
+	recent_m17(&v->m17);
 #endif
 	bool tx = v->state == RS_TX && d->active;
 	if (tx && !recent_tx && d->target_id != 0) {
@@ -650,7 +706,7 @@ static bool caller_target(ui_target_t *t)
 	}
 #endif
 	for (uint8_t i = 0; i < recent_n; i++) {
-		if (!recent[i].out && !ui_recent_ysf(&recent[i])) {
+		if (!recent[i].out && !ui_recent_call(&recent[i])) {
 			ui_recent_target(&recent[i], t);
 			return true;
 		}
@@ -2449,7 +2505,7 @@ static void call_back_key(void)
 {
 	for (uint8_t i = 0; i < ui_recent_count(); i++) {
 		const ui_recent_t *r = ui_recent_get(i);
-		if (r->out || ui_recent_ysf(r))
+		if (r->out || ui_recent_call(r))
 			continue;
 		if (!CONFIG_DMR || view->ch.mode != RADIO_MODE_DMR) {
 			ui_toast(TR(HOME_WHY_CALL_BACK_DMR_ONLY, "Call back: DMR only"));

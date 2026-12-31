@@ -258,6 +258,7 @@ static const struct { const char *name, *script; } gallery[] = {
 	{ "m17_vfo_can_squelch", "m17 dlvfo:438800000 dlmode:m17 m17vfo:ECHO quick 3 down" },
 	{ "m17_talk_to", SIM_M17_STORED_ECHO " m17contacts quick 8 down down down" },
 	{ "m17_rx", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,3,voice" },
+	{ "m17_recent", SIM_M17_STORED_ECHO " m17rx:N2ABC,ALL,3,voice m17end wait:65000 m17rx:AB1CD,ALL,3,voice m17end ok 3" },
 	{ "m17_rx_name", SIM_M17_STORED_ECHO " m17contacts m17rx:MM9PDY,ALL,3,voice" },
 	{ "m17_rx_late", SIM_M17_STORED_ECHO " m17rx:AB1CD,ALL,7,late m17type:7" },
 	{ "m17_rx_other_can", SIM_M17_STORED_ECHO " m17rx:AB1CD,REF001,7,other" },

@@ -341,6 +341,7 @@
  "screen.m17_message_to": "Destination for a new M17 message",
  "screen.m17_message_view": "An M17 message with truncated stored text",
  "screen.m17_tx_denied": "M17 transmission blocked until a callsign is set",
+ "screen.m17_recent": "M17 calls in Recent",
  "screen.m17_rx": "Receiving an M17 call",
  "screen.m17_rx_name": "Receiving an M17 call from a contact",
  "screen.m17_rx_encrypted": "Receiving an encrypted M17 call",

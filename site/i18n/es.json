@@ -341,6 +341,7 @@
  "screen.m17_message_to": "Destino de un mensaje M17 nuevo",
  "screen.m17_message_view": "Un mensaje M17 con texto almacenado truncado",
  "screen.m17_tx_denied": "Transmisión M17 bloqueada hasta configurar un indicativo",
+ "screen.m17_recent": "Llamadas M17 en Recientes",
  "screen.m17_rx": "Recepción de una llamada M17",
  "screen.m17_rx_name": "Recepción de una llamada M17 de un contacto",
  "screen.m17_rx_encrypted": "Recepción de una llamada M17 cifrada",

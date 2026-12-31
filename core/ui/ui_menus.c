@@ -1460,8 +1460,8 @@ static uint16_t recent_count(void) { return ui_recent_count(); }
 static bool recent_target(uint16_t i, ui_target_t *t)
 {
 	const ui_recent_t *r = ui_recent_get((uint8_t)i);
-	if (r == NULL || ui_recent_ysf(r))
-		return false;	// YSF: nobody to call by ID (PTT on the channel calls everyone with its DG-ID)
+	if (r == NULL || ui_recent_call(r))
+		return false;	// YSF, M17: nobody to call by ID (PTT calls whom the channel says)
 	ui_recent_target(r, t);
 	if (!t->group && t->heard_tg) {
 		// PTT on a station heard on a talkgroup: that talkgroup (the same as Talk to in its actions)
@@ -1491,6 +1491,12 @@ static void recent_item(uint16_t i, ui_item_t *it)
 			sb_u32(&vb, (r->gps_dist_m + 500u) / 1000u, 1);
 			sb_str(&vb, "km " TEXT_ALT_NEXT TEXT_ALT_CLOSE);
 		}
+	} else
+#endif
+#if CONFIG_M17
+	if (r->m17) {
+		sb_str(&b, r->name);
+		sb_str(&vb, "M17 ");
 	} else
 #endif
 	if (r->out) {
@@ -1534,7 +1540,7 @@ static void recent_context(uint16_t i)
 {
 	const ui_recent_t *r = ui_recent_get((uint8_t)i);
 	ui_target_t t;
-	if (r != NULL && ui_recent_ysf(r)) {
+	if (r != NULL && ui_recent_call(r)) {
 		ui_toast(TR(TOAST_NO_ACTIONS_HERE, "No actions here"));
 	} else if (r != NULL) {
 		ui_recent_target(r, &t);

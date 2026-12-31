@@ -341,6 +341,7 @@
  "screen.m17_message_to": "新 M17 消息的目标地址",
  "screen.m17_message_view": "正文被截断的 M17 消息",
  "screen.m17_tx_denied": "设置呼号后才能进行 M17 发射",
+ "screen.m17_recent": "最近通话中的 M17 呼叫",
  "screen.m17_rx": "正在接收 M17 呼叫",
  "screen.m17_rx_name": "正在接收来自联系人的 M17 呼叫",
  "screen.m17_rx_encrypted": "正在接收加密的 M17 呼叫",

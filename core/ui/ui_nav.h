@@ -293,12 +293,22 @@ typedef struct {
 	bool ysf;		// a YSF call heard: name is the caller's callsign; no IDs, no DMR actions
 	uint8_t ysf_sub;	// ... what it was (RADIO_YSF_SUB_*)
 #endif
+#if CONFIG_M17
+	bool m17;		// an M17 call heard: name is the caller's callsign; no IDs, no DMR actions
+#endif
 } ui_recent_t;
 #if CONFIG_YSF
 #define ui_recent_ysf(r)	((r)->ysf)
 #else
 #define ui_recent_ysf(r)	false
 #endif
+#if CONFIG_M17
+#define ui_recent_m17(r)	((r)->m17)
+#else
+#define ui_recent_m17(r)	false
+#endif
+// Known by its callsign alone: nobody to call by ID
+#define ui_recent_call(r)	(ui_recent_ysf(r) || ui_recent_m17(r))
 uint8_t ui_recent_count(void);
 const ui_recent_t *ui_recent_get(uint8_t i);
 // The recent entry as an actions target (the caller of a heard call, the target of one we made)
