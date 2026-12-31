@@ -1040,7 +1040,8 @@ bool radio_m17_poll(radio_m17_view_t *v)
 		n.flags = RADIO_M17_ON;
 #if CONFIG_M17_VOICE
 		// Our own over, repeated back by a hotspot just after we unkey, is not played (m17Voice.h)
-		m17VoiceOwnEcho(blk->tx.cfg.own_address, air_session_tx_state(&blk->session) != AIR_TX_IDLE, hal_millis());
+		m17VoiceOwnEcho(blk->tx.cfg.own_address, blk->tx.cfg.dst, air_session_tx_state(&blk->session) != AIR_TX_IDLE,
+				hal_millis());
 		m17VoicePoll();
 		if (blk->voice.scratch != NULL && blk->voice.state != NULL && blk->voice.queues != NULL)
 			n.flags |= RADIO_M17_VOICE_MEM;

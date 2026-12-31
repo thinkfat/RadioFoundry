@@ -549,11 +549,29 @@ static void test_rx_counts_survive(void *scratch, void *state, void *queues)
 
 #define OWN_ADDR	0x0000123456789abcull
 #define OTHER_ADDR	0x00000badc0ffee01ull
+#define DST_ADDR	0x0000000000abcdefull
+
+// Base 40, the first character lowest (M17 A.1)
+static uint64_t addr_of(const char *text)
+{
+	static const char set[] = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-/.";
+	uint64_t a = 0;
+
+	for (size_t n = strlen(text); n > 0; n--)
+		a = a * M17_ADDR_BASE + (uint64_t)(strchr(set, text[n - 1]) - set);
+	return a;
+}
 
 static void set_src(uint64_t a)
 {
 	for (int i = M17_ADDR_BYTES - 1; i >= 0; i--, a >>= 8)
 		rx.lsf[M17_ADDR_BYTES + i] = (uint8_t)a;
+}
+
+static void set_dst(uint64_t a)
+{
+	for (int i = M17_ADDR_BYTES - 1; i >= 0; i--, a >>= 8)
+		rx.lsf[i] = (uint8_t)a;
 }
 
 // Joined late (no LSF), the source from LICH chunks 1 and 2 when src_in
@@ -589,15 +607,15 @@ static void test_own_echo(void *scratch, void *state, void *queues)
 	m17_voice_counts_t a, b;
 
 	begin_at(scratch, state, queues);
-	m17VoiceOwnEcho(OWN_ADDR, true, 10000);	// transmitting
-	m17VoiceOwnEcho(OWN_ADDR, false, 10020);	// unkeyed
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, true, 10000);	// transmitting
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, false, 10020);	// unkeyed
 	m17VoiceGetCounts(&a);
 	late_call(OWN_ADDR, true);
 	feed(1, 0, 0x61, 0x62);
 	feed(2, 0, 0x63, 0x64);
 	m17VoicePoll();
 	CHECK(!running && starts == 0 && !spk_on, "our own tail started the stream");
-	m17VoiceOwnEcho(OWN_ADDR, false, 10000 + M17_VOICE_OWN_ECHO_MS + 1);	// the hold-off is over: the call is still ours
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, false, 10000 + M17_VOICE_OWN_ECHO_MS + 1);	// the hold-off is over: the call is still ours
 	feed(3, 0, 0x65, 0x66);
 	m17VoicePoll();
 	CHECK(!running && !spk_on, "our own tail played once the hold-off ended");
@@ -606,13 +624,45 @@ static void test_own_echo(void *scratch, void *state, void *queues)
 	CHECK(b.rx_own == a.rx_own + 6 && b.rx_frames == a.rx_frames, "own frames %u (want 6)",
 	      (unsigned)(b.rx_own - a.rx_own));
 
-	m17VoiceOwnEcho(OWN_ADDR, true, 20000);
-	m17VoiceOwnEcho(OWN_ADDR, false, 20040);
+	// A hotspot that repeats us while we talk puts its suffix after our callsign: still ours
+	const uint64_t call = addr_of("AB1CD"), suffixed = addr_of("AB1CD  H");
+	CHECK(call != suffixed && m17_addr_station(suffixed) == call && m17_addr_station(call) == call, "the callsign alone");
+	CHECK(m17_addr_station(addr_of("AB1CE  H")) != call && m17_addr_station(M17_ADDR_BROADCAST) == M17_ADDR_BROADCAST,
+	      "another callsign, or broadcast, taken for ours");
+	m17VoiceOwnEcho(call, DST_ADDR, true, 15000);
+	m17VoiceOwnEcho(call, DST_ADDR, false, 15020);
+	m17VoiceGetCounts(&a);
+	late_call(suffixed, true);
+	set_dst(DST_ADDR);
+	starts = 0;
+	feed(1, 0, 0x67, 0x68);		// the destination (chunk 0) is not in yet
+	rx.have[0] = true;
+	feed(2, 0, 0x67, 0x68);
+	m17VoicePoll();
+	CHECK(!running && starts == 0 && !spk_on, "our own tail with a hotspot's suffix was played");
+	hk->rx_end(NULL);
+	m17VoiceGetCounts(&b);
+	CHECK(b.rx_own == a.rx_own + 4, "own frames with a suffix %u (want 4)", (unsigned)(b.rx_own - a.rx_own));
+	// It sends everybody's network calls under that source too, to another destination: under way as we unkey, they play
+	m17VoiceOwnEcho(call, DST_ADDR, true, 16000);
+	m17VoiceOwnEcho(call, DST_ADDR, false, 16020);
+	late_call(suffixed, true);
+	set_dst(suffixed);
+	rx.have[0] = true;
+	starts = 0;
+	CHECK(call_plays(0x76), "a network call sent under our callsign and suffix was muted");
+	m17VoiceOwnEcho(call, DST_ADDR, true, 17000);
+	m17VoiceOwnEcho(call, DST_ADDR, false, 17020);
+	late_call(addr_of("AB1CE  H"), true);
+	CHECK(call_plays(0x75), "another station with a suffix right after unkey was muted");
+
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, true, 20000);
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, false, 20040);
 	late_call(OTHER_ADDR, true);
 	CHECK(call_plays(0x71), "another station right after unkey was muted");
 
-	m17VoiceOwnEcho(OWN_ADDR, true, 30000);
-	m17VoiceOwnEcho(OWN_ADDR, false, 30040);
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, true, 30000);
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, false, 30040);
 	set_src(OWN_ADDR);
 	rx.late = false;	// a new stream heard from its LSF: an ECHO reply
 	rx.crc_ok = true;
@@ -620,15 +670,15 @@ static void test_own_echo(void *scratch, void *state, void *queues)
 	starts = 0;
 	CHECK(call_plays(0x72), "an ECHO reply (our callsign, its own LSF) inside the hold-off was muted");
 
-	m17VoiceOwnEcho(OWN_ADDR, true, 40000);
-	m17VoiceOwnEcho(OWN_ADDR, false, 40040 + M17_VOICE_OWN_ECHO_MS);
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, true, 40000);
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, false, 40040 + M17_VOICE_OWN_ECHO_MS);
 	late_call(OWN_ADDR, true);
 	starts = 0;
 	CHECK(call_plays(0x73), "our callsign after the hold-off (a parrot) was muted");
 
 	// Late, the source not in yet during the hold-off: its first frames wait, then another station's call plays
-	m17VoiceOwnEcho(OWN_ADDR, true, 50000);
-	m17VoiceOwnEcho(OWN_ADDR, false, 50040);
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, true, 50000);
+	m17VoiceOwnEcho(OWN_ADDR, DST_ADDR, false, 50040);
 	late_call(OTHER_ADDR, false);
 	m17VoiceGetCounts(&a);
 	feed(1, 0, 0x7e, 0x7e);
@@ -640,7 +690,7 @@ static void test_own_echo(void *scratch, void *state, void *queues)
 	m17VoiceGetCounts(&b);
 	CHECK(b.rx_own == a.rx_own + 2, "frames held for the source %u (want 2)", (unsigned)(b.rx_own - a.rx_own));
 
-	m17VoiceOwnEcho(0, false, 60000);
+	m17VoiceOwnEcho(0, DST_ADDR, false, 60000);
 	rx.late = rx.crc_ok = false;
 	memset(rx.have, 0, sizeof rx.have);
 	memset(rx.lsf, 0, M17_LSF_TYPE_OFFSET);

@@ -141,6 +141,18 @@ bool m17_addr_encode(const char *text, uint8_t out[M17_ADDR_BYTES]);
 bool m17_addr_encode_station(const char *text, uint8_t out[M17_ADDR_BYTES]);
 m17_addr_cat_t m17_addr_category(const uint8_t in[M17_ADDR_BYTES]);
 bool m17_addr_decode(const uint8_t in[M17_ADDR_BYTES], char *out, size_t outsz);
+// The address of the callsign alone, without what follows its first space (the first character is the lowest base 40
+// digit, a space is 0): "AB1CD" for "AB1CD  H", as a hotspot sends calls on. An extended address is kept
+static inline uint64_t m17_addr_station(uint64_t addr)
+{
+	uint64_t out = 0, place = 1;
+
+	if (addr >= M17_ADDR_HASH_BASE)
+		return addr;
+	for (; addr % M17_ADDR_BASE != 0; addr /= M17_ADDR_BASE, place *= M17_ADDR_BASE)
+		out += addr % M17_ADDR_BASE * place;
+	return out;
+}
 
 void m17_lsf_encode(uint8_t lsf[M17_LSF_BYTES], uint8_t payload[M17_PAYLOAD_BYTES]);
 int m17_lsf_decode(const uint8_t payload[M17_PAYLOAD_BYTES], m17_fec_work_t *w, uint8_t lsf[M17_LSF_BYTES]);

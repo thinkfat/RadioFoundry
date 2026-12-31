@@ -140,7 +140,9 @@ void m17VoiceInit(const hal_audio_t *audio);
 // Radio task, every tick: our callsign as an M17 address (0: none) and whether a transmission is under way (keyed up
 // to its end). While it is and for M17_VOICE_OWN_ECHO_MS after, a call joined late whose source is own is not played,
 // as DMR's own-ID echo rule (DMR_CALL_OWN_ECHO_MS); another station, and a call heard from its LSF, play
-void m17VoiceOwnEcho(uint64_t own, bool transmitting, uint32_t now_ms);
+// With a suffix after our callsign, as a hotspot sends both our over and the network's calls, only one to dst, the
+// destination we call, is ours
+void m17VoiceOwnEcho(uint64_t own, uint64_t dst, bool transmitting, uint32_t now_ms);
 // Radio task, before the air session can deliver frames. A NULL or misaligned pointer leaves the path idle
 void m17VoiceBegin(void *scratch, void *state, void *queues, const struct m17_rx *rx);
 // Radio task, every tick: starts the stream once a playable frame is queued

@@ -56,8 +56,8 @@ static bool cb_dec_dirty;	// audio task: decoded since the last init or flush, s
 // once per call, at its first voice frame with the source known, and keeps the decision until the call ends
 enum { OWN_UNDECIDED, OWN_PLAY, OWN_MUTE };
 static bool own_hold;
-static uint32_t own_lo;
-static uint16_t own_hi;
+static uint32_t own_lo, own_dst_lo;
+static uint16_t own_hi, own_dst_hi;
 static bool own_tx_seen;	// radio task
 static uint32_t own_tx_ms;	// radio task: the last tick a transmission was under way
 static uint8_t own_call;	// provider task
@@ -264,6 +264,15 @@ static bool src_known(const m17_rx_t *rx)
 	return rx->crc_ok || (rx->have[1] && rx->have[2]);
 }
 
+static uint64_t lsf_addr(const m17_rx_t *rx, unsigned at)
+{
+	uint64_t a = 0;
+
+	for (unsigned i = 0; i < M17_ADDR_BYTES; i++)
+		a = a << 8 | rx->lsf[at + i];
+	return a;
+}
+
 // Provider task, for each voice or lost frame of the call: true to drop it. Muted, the call never opens, so the
 // speaker never comes on for it. A late call whose source is not in yet waits during the hold: its first frames go
 static bool own_echo(const m17_rx_t *rx)
@@ -276,11 +285,18 @@ static bool own_echo(const m17_rx_t *rx)
 	}
 	if (!src_known(rx))
 		return true;
-	const uint8_t *src = rx->lsf + M17_ADDR_BYTES;
-	uint32_t lo = (uint32_t)src[2] << 24 | (uint32_t)src[3] << 16 | (uint32_t)src[4] << 8 | src[5];
-	uint16_t hi = (uint16_t)(src[0] << 8 | src[1]);
+	uint64_t from = lsf_addr(rx, M17_ADDR_BYTES);
+	uint64_t own = (uint64_t)LOAD(own_hi) << 32 | LOAD(own_lo);
 
-	own_call = lo == LOAD(own_lo) && hi == LOAD(own_hi) ? OWN_MUTE : OWN_PLAY;
+	if (from != own && m17_addr_station(from) == m17_addr_station(own)) {
+		// Our callsign with a hotspot's suffix ("AB1CD  H"): our over repeated back, or anybody's call from the
+		// network, which it sends under the same source. Only ours goes to the destination we called
+		if (!rx->crc_ok && !rx->have[0])
+			return true;	// the destination (LICH chunks 0 and 1) is not in yet
+		if (lsf_addr(rx, 0) == ((uint64_t)LOAD(own_dst_hi) << 32 | LOAD(own_dst_lo)))
+			from = own;
+	}
+	own_call = from == own ? OWN_MUTE : OWN_PLAY;
 	return own_call == OWN_MUTE;
 }
 
@@ -885,7 +901,7 @@ static void stream_stop(void)
 	cb_speaker = cb_voice_spk = cb_mixing = false;
 }
 
-void m17VoiceOwnEcho(uint64_t own, bool transmitting, uint32_t now_ms)
+void m17VoiceOwnEcho(uint64_t own, uint64_t dst, bool transmitting, uint32_t now_ms)
 {
 	if (transmitting) {
 		own_tx_seen = true;
@@ -898,6 +914,8 @@ void m17VoiceOwnEcho(uint64_t own, bool transmitting, uint32_t now_ms)
 	// The address before the hold: the provider reads the hold first
 	STORE(own_lo, (uint32_t)own);
 	STORE(own_hi, (uint16_t)(own >> 32));
+	STORE(own_dst_lo, (uint32_t)dst);
+	STORE(own_dst_hi, (uint16_t)(dst >> 32));
 	STORE(own_hold, hold);
 }
 
