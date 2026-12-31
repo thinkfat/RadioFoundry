@@ -1134,7 +1134,7 @@ static uint8_t sim_zone_size[3];	// zonesize:Z,N: zone Z has its first N channel
 uint32_t codeplug_serial(void) { return sim_cp_serial; }
 #if CONFIG_M17
 static char sim_m17_call[10];
-static char sim_m17_dst[8][10];
+static char sim_m17_dst[12][10];
 static uint8_t sim_m17_dst_n;
 static bool sim_m17_fail;
 static bool sim_m17_model, sim_m17_queue_fail;
@@ -2140,7 +2140,7 @@ bool m17_dst_parse(const char *text, uint64_t *dst)
 			return true;
 		}
 	}
-	if (sim_m17_dst_n >= 8)
+	if (sim_m17_dst_n >= 12)
 		return false;
 	memcpy(sim_m17_dst[sim_m17_dst_n], clean, n + 1u);
 	*dst = (uint64_t)sim_m17_dst_n + 1u;

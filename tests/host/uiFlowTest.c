@@ -419,7 +419,7 @@ static const flow_t flows[] = {
 	{ "M17 channel: squelch off", "m17 chkind:3,m17 ok 5 ok", "down down down down ok",
 	  "screen=channel focus=CAN_squelch shows=Off", 5, false },
 	{ "M17 channel: Talk to", "m17 chkind:3,m17 ok 5 ok", "down down down down down ok",
-	  "screen=m17-talk-to shows=Talk_to shows=ALL shows=ECHO shows=UNLINK hides=Default count=5 focus=ALL", 6, false },
+	  "screen=m17-talk-to shows=Talk_to shows=ALL shows=ECHO shows=/ECHO shows=UNLINK hides=Default count=6 focus=ALL", 6, false },
 	{ "M17 channel: Talk to, a typed callsign", "m17 chkind:3,m17 ok 5 ok", "down down down down down ok up ok",
 	  "screen=m17-channel-destination shows=Talk_to shows=ALL", 8, false },
 	{ "M17 channel: Talk to, a fixed row", "m17 chkind:3,m17 ok 5 ok", "down down down down down ok down ok",
@@ -465,22 +465,22 @@ static const flow_t flows[] = {
 	{ "M17 home: broadcast is All", "m17 dlmode:m17", "",
 	  "screen=home shows=CAN_0 shows=All", 0, false },
 	{ "M17 Talk to: stored list", SIM_M17_STORED_ECHO,
-	  "quick up up expect:quick8=ECHO expect:shows=ECHO 8 expect:screen=m17-talk-to expect:count=6 "
+	  "quick up up expect:quick8=ECHO expect:shows=ECHO 8 expect:screen=m17-talk-to expect:count=7 "
 	  "expect:focus=ECHO expect:marked=ECHO expect:shows=" GLYPH_DOT " up expect:focus=ALL up expect:focus=Default "
-	  "expect:focusvalue=ECHO down down down expect:focus=INFO down expect:focus=UNLINK",
-	  "screen=m17-talk-to m17tx=ECHO m17programmed=ECHO", 12, false },
+	  "expect:focusvalue=ECHO down down down expect:focus=/ECHO down expect:focus=INFO down expect:focus=UNLINK",
+	  "screen=m17-talk-to m17tx=ECHO m17programmed=ECHO", 13, false },
 	{ "M17 Talk to: contacts", SIM_M17_STORED_ECHO " m17contacts quick 8",
-	  "expect:count=8 expect:screen=m17-talk-to expect:focus=ECHO down down down expect:focus=Paddy "
+	  "expect:count=9 expect:screen=m17-talk-to expect:focus=ECHO down down down down expect:focus=Paddy "
 	  "expect:focusvalue=MM9PDY down expect:focus=GB7_hotspot expect:focusvalue=M17-M17_A down "
 	  "expect:focus=Type_a_callsign" GLYPH_ELLIPSIS " up up ok expect:screen=quick expect:quick8=Paddy back",
-	  "screen=home shows=Paddy m17tx=MM9PDY m17programmed=ECHO", 10, false },
+	  "screen=home shows=Paddy m17tx=MM9PDY m17programmed=ECHO", 11, false },
 	{ "M17 Talk to: contacts filter by name and callsign", SIM_M17_STORED_ECHO " m17contacts quick 8",
 	  "7 2 expect:count=1 expect:focus=Paddy back back expect:screen=m17-talk-to 4 2 7 expect:count=1 expect:focus=GB7_hotspot "
 	  "back", "screen=m17-talk-to count=1 focus=GB7_hotspot", 8, false },
 	{ "M17 Talk to: the contact in force is focused and marked", "m17 m17stored:3,MM9PDY m17contacts quick 8",
 	  "", "screen=m17-talk-to focus=Paddy marked=Paddy shows=" GLYPH_DOT, 1, false },
 	{ "M17 Talk to: a fixed row in force is focused and marked, the programmed one is not",
-	  SIM_M17_STORED_ECHO " quick 8 down down ok 8",
+	  SIM_M17_STORED_ECHO " quick 8 down down down ok 8",
 	  "", "screen=m17-talk-to focus=UNLINK marked=UNLINK shows=" GLYPH_DOT, 5, false },
 	{ "M17 Talk to: the channel's own destination is Default's mark",
 	  "m17 m17stored:3,AB1CD m17contacts quick 8",
@@ -498,17 +498,20 @@ static const flow_t flows[] = {
 	{ "M17 Talk to: every preset (ECHO)", SIM_M17_STORED_ECHO " quick 8 down ok 8",
 	  "up ok expect:screen=quick expect:quick8=ECHO expect:shows=ECHO back",
 	  "screen=home shows=ECHO m17tx=ECHO m17programmed=ECHO m17requests=2", 4, false },
+	{ "M17 Talk to: every preset (/ECHO)", SIM_M17_STORED_ECHO " quick 8",
+	  "down expect:focus=/ECHO ok expect:screen=quick expect:quick8=/ECHO expect:shows=/ECHO back",
+	  "screen=home shows=/ECHO m17tx=/ECHO m17programmed=ECHO", 3, false },
 	{ "M17 Talk to: every preset (INFO)", SIM_M17_STORED_ECHO " quick 8",
-	  "down ok expect:screen=quick expect:quick8=INFO expect:shows=INFO back",
-	  "screen=home shows=INFO m17tx=INFO m17programmed=ECHO", 3, false },
+	  "down down ok expect:screen=quick expect:quick8=INFO expect:shows=INFO back",
+	  "screen=home shows=INFO m17tx=INFO m17programmed=ECHO", 4, false },
 	{ "M17 Talk to: every preset (UNLINK)", SIM_M17_STORED_ECHO " quick 8",
-	  "down down ok expect:screen=quick expect:quick8=UNLINK expect:shows=UNLINK back",
-	  "screen=home shows=UNLINK m17tx=UNLINK m17programmed=ECHO", 4, false },
+	  "down down down ok expect:screen=quick expect:quick8=UNLINK expect:shows=UNLINK back",
+	  "screen=home shows=UNLINK m17tx=UNLINK m17programmed=ECHO", 5, false },
 	{ "M17 Talk to: VFO Default", "m17 dlvfo:438800000 dlmode:m17 m17vfo:ECHO quick 8",
-	  "expect:focus=ECHO down ok expect:screen=quick expect:quick8=INFO expect:shows=INFO "
-	  "back expect:screen=home expect:m17tx=INFO expect:shows=INFO quick 8 expect:focus=INFO up up up "
+	  "expect:focus=ECHO down down ok expect:screen=quick expect:quick8=INFO expect:shows=INFO "
+	  "back expect:screen=home expect:m17tx=INFO expect:shows=INFO quick 8 expect:focus=INFO up up up up "
 	  "expect:focus=Default expect:focusvalue=ECHO ok expect:screen=quick expect:quick8=ECHO expect:shows=ECHO back",
-	  "screen=home vfo=1 m17base=ECHO m17tx=ECHO shows=ECHO m17requests=2", 10, false },
+	  "screen=home vfo=1 m17base=ECHO m17tx=ECHO shows=ECHO m17requests=2", 12, false },
 	{ "M17 Quick: VFO CAN and squelch",
 	  "m17 dlvfo:438800000 dlmode:m17 m17vfo:ECHO quick",
 	  "2 expect:screen=m17-can expect:count=16 expect:focus=0 up expect:focus=15 ok expect:screen=quick "
@@ -572,44 +575,44 @@ static const flow_t flows[] = {
 	  "m17rx:AB1CD,REF001,3,voice",
 	  "screen=home dual=1 sel=B shows=AB1CD shows=REF001 draws=CAN_3 draws=Voice", 4, false },
 #endif
-	{ "M17 Talk to: stored Default and channel change", SIM_M17_STORED_ECHO " m17stored:5,UNLINK quick 8 down ok",
-	  "8 expect:focus=INFO up up up expect:focus=Default expect:focusvalue=ECHO ok expect:screen=quick "
+	{ "M17 Talk to: stored Default and channel change", SIM_M17_STORED_ECHO " m17stored:5,UNLINK quick 8 down down ok",
+	  "8 expect:focus=INFO up up up up expect:focus=Default expect:focusvalue=ECHO ok expect:screen=quick "
 	  "expect:quick8=ECHO back "
 	  "expect:screen=home expect:m17tx=ECHO expect:shows=ECHO expect:m17programmed=ECHO "
-	  "quick 8 expect:focus=ECHO down down ok back expect:m17tx=UNLINK dlpos:5 expect:m17tx=UNLINK dlpos:3",
-	  "screen=home m17tx=ECHO m17programmed=ECHO shows=ECHO m17requests=3", 12, false },
+	  "quick 8 expect:focus=ECHO down down down ok back expect:m17tx=UNLINK dlpos:5 expect:m17tx=UNLINK dlpos:3",
+	  "screen=home m17tx=ECHO m17programmed=ECHO shows=ECHO m17requests=3", 14, false },
 	{ "M17 Talk to Other: opens", SIM_M17_STORED_ECHO " quick 8",
-	  "down down down expect:focus=Type_a_callsign" GLYPH_ELLIPSIS " ok",
-	  "screen=m17-talk-to-other shows=Talk_to shows=ABC showsraw=ECHO_ shows=4/9 m17requests=0", 5, false },
+	  "down down down down expect:focus=Type_a_callsign" GLYPH_ELLIPSIS " ok",
+	  "screen=m17-talk-to-other shows=Talk_to shows=ABC showsraw=ECHO_ shows=4/9 m17requests=0", 6, false },
 #if CONFIG_CHANNEL_EDIT
-	{ "M17 Talk to Other: reflector", SIM_M17_STORED_ECHO " m17stored:5,UNLINK quick 8 down down down ok",
+	{ "M17 Talk to Other: reflector", SIM_M17_STORED_ECHO " m17stored:5,UNLINK quick 8 down down down down ok",
 	  "back back back back 6 long:1 long:7 1 1 6 long:1 long:7 0 2 expect:shows=M17-M17_A expect:shows=9/9 "
 	  "ok expect:screen=quick expect:quick8=M17-M17_A expect:m17tx=M17-M17_A back "
 	  "expect:screen=home expect:shows=M17-M17_A expect:m17tx=M17-M17_A "
 	  "ok 5 ok down down down down down expect:screen=channel expect:focus=Talk_to expect:focusvalue=ECHO "
 	  "expect:m17programmed=ECHO long:back dlpos:5 expect:m17tx=UNLINK expect:m17programmed=UNLINK dlpos:3",
 	  "screen=home m17tx=ECHO m17programmed=ECHO m17requests=1", 26, false },
-	{ "M17 Talk to: channel editor", SIM_M17_STORED_ECHO " quick 8 down ok",
+	{ "M17 Talk to: channel editor", SIM_M17_STORED_ECHO " quick 8 down down ok",
 	  "expect:quick8=INFO back expect:screen=home expect:shows=INFO ok 5 ok down down down down down",
 	  "screen=channel focus=Talk_to focusvalue=ECHO m17tx=INFO m17programmed=ECHO", 9, false },
 #endif
 	{ "M17 Talk to Other: lowercase", "m17 dlvfo:438800000 dlmode:m17 m17vfo:ALL quick 8 up up ok",
 	  "expect:shows=0/9 ctx ctx expect:shows=abc 9 ok expect:screen=quick expect:quick8=W back",
 	  "screen=home vfo=1 m17base=ALL m17tx=W m17requests=1", 5, false },
-	{ "M17 Talk to Other: blank", SIM_M17_STORED_ECHO " quick 8 down ok 8 down down ok",
+	{ "M17 Talk to Other: blank", SIM_M17_STORED_ECHO " quick 8 down down ok 8 down down ok",
 	  "expect:showsraw=INFO_ back back back back ok expect:screen=quick expect:quick8=All back",
 	  "screen=home m17tx=ALL m17programmed=ECHO m17requests=2", 6, false },
-	{ "M17 Talk to Other: ALL", SIM_M17_STORED_ECHO " quick 8 down down down ok",
+	{ "M17 Talk to Other: ALL", SIM_M17_STORED_ECHO " quick 8 down down down down ok",
 	  "back back back back 2 5 5 5 wait:1100 5 5 5 ok expect:screen=quick expect:quick8=All back",
 	  "screen=home m17tx=ALL m17programmed=ECHO m17requests=1", 13, false },
-	{ "M17 Talk to Other: invalid", SIM_M17_STORED_ECHO " quick 8 down down down ok",
+	{ "M17 Talk to Other: invalid", SIM_M17_STORED_ECHO " quick 8 down down down down ok",
 	  "back back back back 0 2 ok",
 	  "screen=m17-talk-to-other toast=Not_an_M17_address shows=2/9 m17tx=ECHO m17requests=0", 7, false },
-	{ "M17 Talk to Other: back", SIM_M17_STORED_ECHO " quick 8 down ok 8 down down ok",
+	{ "M17 Talk to Other: back", SIM_M17_STORED_ECHO " quick 8 down down ok 8 down down ok",
 	  "2 back back back back back back expect:screen=quick expect:m17requests=1 "
 	  "8 down down ok expect:showsraw=INFO_ 2 long:back",
 	  "screen=home m17tx=INFO m17programmed=ECHO m17requests=1", 13, false },
-	{ "M17 Talk to Other: stale", SIM_M17_STORED_ECHO " m17stored:5,UNLINK quick 8 down down down ok",
+	{ "M17 Talk to Other: stale", SIM_M17_STORED_ECHO " m17stored:5,UNLINK quick 8 down down down down ok",
 	  "2 dlpos:5 expect:screen=m17-talk-to-other expect:m17gen=2 ok "
 	  "expect:screen=quick expect:toast=Channel_changed expect:m17requests=0 "
 	  "expect:quick8=UNLINK back",
@@ -2188,13 +2191,13 @@ static const flow_t flows[] = {
 	{ "M17 contacts: a contact made in Contacts", "m17 ok 1 ok ok 2 ok down down ok ok up ok 2 ok", "long:ok",
 	  "screen=contacts writes=1 toast=Saved_contact_A", 1, true },
 	{ "M17 contacts: Talk to offers Save as contact for a typed callsign",
-	  "m17 m17stored:3,AB1CD m17contacts quick 8", "down down down down down down down",
-	  "screen=m17-talk-to count=9 focus=Save_as_contact focusvalue=AB1CD", 7, false },
+	  "m17 m17stored:3,AB1CD m17contacts quick 8", "down down down down down down down down",
+	  "screen=m17-talk-to count=10 focus=Save_as_contact focusvalue=AB1CD", 8, false },
 	{ "M17 contacts: Save as contact opens the editor on it",
-	  "m17 m17stored:3,AB1CD m17contacts quick 8 down down down down down down down", "ok",
+	  "m17 m17stored:3,AB1CD m17contacts quick 8 down down down down down down down down", "ok",
 	  "screen=contactedit shows=M17 shows=AB1CD shows=Callsign", 9, false },
 	{ "M17 contacts: saved, back on the picker",
-	  "m17 m17stored:3,AB1CD m17contacts quick 8 down down down down down down down ok", "long:ok",
+	  "m17 m17stored:3,AB1CD m17contacts quick 8 down down down down down down down down ok", "long:ok",
 	  "screen=m17-talk-to writes=1 toast=Saved_contact_AB1CD", 1, true },
 	{ "M17 contacts: no Save as contact for a fixed row", SIM_M17_STORED_ECHO " m17contacts quick 8", "",
 	  "screen=m17-talk-to hides=Save_as_contact", 0, false },
@@ -2203,21 +2206,21 @@ static const flow_t flows[] = {
 	// The row follows the destination in force at the opening, not the one the picker was last opened with: a typed one
 	// first, then a contact straight after it
 	{ "M17 contacts: Save as contact follows the destination in force", "m17 m17stored:3,AB1CD m17contacts quick 8 back",
-	  "8 expect:count=9 expect:focus=Default down down down down down expect:focus=Paddy ok expect:screen=quick "
-	  "8 expect:count=8 expect:focus=Paddy",
-	  "screen=m17-talk-to count=8 focus=Paddy marked=Paddy hides=Save_as_contact", 9, false },
+	  "8 expect:count=10 expect:focus=Default down down down down down down expect:focus=Paddy ok expect:screen=quick "
+	  "8 expect:count=9 expect:focus=Paddy",
+	  "screen=m17-talk-to count=9 focus=Paddy marked=Paddy hides=Save_as_contact", 10, false },
 	{ "M17 contacts: Save as contact on the first opening", "m17 m17stored:3,AB1CD m17contacts", "quick 8",
-	  "screen=m17-talk-to count=9", 2, false },
+	  "screen=m17-talk-to count=10", 2, false },
 	// From the channel editor reached through Zones (Hub, Zones, zone, channel, Talk to: the picker is the fifth level) the
 	// contact editor and its text entry still fit above it (the stack has 8). Save, back on the picker; BACK, and the
 	// channel editor is open with its edit (the name's extra A) kept
 	{ "M17 contacts: Save as contact from the channel editor through Zones, back to the editor with its edits",
 	  "m17 m17stored:3,AB1CD m17contacts ok 4 ctx ctx 4 ok 2 ok down down down down down ok",
-	  "expect:screen=m17-talk-to expect:depth=5 expect:count=8 up ok expect:screen=contactedit expect:depth=6 long:ok "
+	  "expect:screen=m17-talk-to expect:depth=5 expect:count=9 up ok expect:screen=contactedit expect:depth=6 long:ok "
 	  "expect:screen=m17-talk-to expect:depth=5 expect:toast=Saved_contact_AB1CD back",
 	  "screen=channel depth=4 focus=Talk_to shows=COUNTY_DMRA writes=1", 5, true },
 	{ "M17 contacts: Save as contact, its name edited, back on the picker",
-	  "m17 m17stored:3,AB1CD m17contacts quick 8 down down down down down down down ok",
+	  "m17 m17stored:3,AB1CD m17contacts quick 8 down down down down down down down down ok",
 	  "ok 2 ok expect:screen=contactedit expect:depth=3 expect:shows=AB1CDA long:ok",
 	  "screen=m17-talk-to writes=1 depth=2 toast=Saved_contact_AB1CDA", 4, true },
 	{ "M17 contacts: a callsign that is a contact is refused", "m17 m17contacts ok 1 ok ok 2 ok down down ok ok up ok",

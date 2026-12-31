@@ -9462,11 +9462,12 @@ static const ui_scr_def_t picker_screen = {
 
 #if CONFIG_M17
 // ---- The Talk to picker: the fixed rows, the M17 contacts, then Type a callsign ----
-// Raw rows: Default (Quick only), ALL, ECHO, INFO, UNLINK (the last three not for a message), a row for each contact slot
+// Raw rows: Default (Quick only), ALL, ECHO, /ECHO, INFO, UNLINK (the last four not for a message; a gateway has its
+// parrot under one of the two ECHOs and may send the other on to the reflector), a row for each contact slot
 // (empty unless the slot holds an M17 contact), then Type a callsign. Digits filter by name or callsign
-static const char *const m17_presets[] = { "ALL", "ECHO", "INFO", "UNLINK" };
+static const char *const m17_presets[] = { "ALL", "ECHO", "/ECHO", "INFO", "UNLINK" };
 #define PK_HAS_SAVE	(CONFIG_M17_CONTACTS && CONFIG_CONTACT_EDIT)
-enum { PK_DEFAULT, PK_ALL, PK_ECHO, PK_INFO, PK_UNLINK, PK_FIRST,
+enum { PK_DEFAULT, PK_ALL, PK_ECHO, PK_ECHO_SLASH, PK_INFO, PK_UNLINK, PK_FIRST,
        PK_SLOTS = CONFIG_M17_CONTACTS ? CODEPLUG_CONTACTS_MAX : 0, PK_SAVE = PK_FIRST + PK_SLOTS,
        PK_TYPE = PK_SAVE + (PK_HAS_SAVE ? 1 : 0) };
 static uint32_t m17_talk_generation;
