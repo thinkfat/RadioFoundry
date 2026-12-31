@@ -5925,6 +5925,17 @@ static void dual_keep_load(radio_sm_t *sm, uint8_t i)
 		k->temp_power = false;	// the receiver was away when this power became permanent
 	keep_load(sm, k);
 }
+
+// Channel i's stored settings, wherever the receiver is. False: it can't be read now
+static bool dual_settings(const radio_sm_t *sm, uint8_t i, channel_t *ch)
+{
+	const radio_dual_ref_t *r = &sm->dual[i];
+	if (r->vfo) {
+		*ch = r->pos == sm->vfo_idx ? sm->vfo_ch : sm->vfo_other.ch;
+		return VFO_AVAILABLE;
+	}
+	return dual_read(sm, r, &dual_zone_scratch, ch) != NULL;
+}
 #endif
 
 // Tune channel i (the VFO with its own settings), with its changes for now. False when it can't be read now (the
@@ -5988,15 +5999,7 @@ static bool rx2_settings(radio_sm_t *sm, uint8_t i, rx2_tune_t *t)
 	const radio_dual_ref_t *r = &sm->dual[i];
 	channel_t ch;
 	memset(t, 0, sizeof(*t));
-	if (r->vfo) {
-		if (!VFO_AVAILABLE) {
-			return false;
-		}
-		ch = r->pos == sm->vfo_idx ? sm->vfo_ch : sm->vfo_other.ch;
-	} else if (dual_read(sm, r, &dual_zone_scratch, &ch) == NULL) {
-		return false;
-	}
-	if (air_mode(ch.mode)) {
+	if (!dual_settings(sm, i, &ch) || air_mode(ch.mode)) {
 		return false;	// the second receiver takes FM and DMR: the main one alternates onto a P25, NXDN or YSF channel
 	}
 	t->rx_hz = ch.rx_hz;
@@ -10845,6 +10848,23 @@ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
 
 
 #if CONFIG_FM_TX_TONES
+// The channel a burst would go out on takes one: FM. In dual watch that is the selected channel, which the receiver may
+// not be on: its settings are looked up, so a refused burst leaves the receiver, and a call it plays, where they are.
+// Receive only and the TX inhibit are asked there too, for the same reason (on the channel itself PTT's checks show why).
+// noinline: inlined, its channel stays in tone_burst's frame under everything keying up calls
+static bool __attribute__((noinline)) burst_channel_ok(const radio_sm_t *sm)
+{
+#if CONFIG_SCAN && CONFIG_DUAL_WATCH
+	if (dual_running(sm) && !dual_here(sm, sm->dual_sel)) {
+		const radio_dual_keep_t *k = &sm->dual_keep[sm->dual_sel];
+		channel_t ch;
+		return !sm->set.tx_inhibit && dual_settings(sm, sm->dual_sel, &ch) && !ch.rx_only &&
+		       (k->valid && !sm->dual[sm->dual_sel].vfo ? k->mode : ch.mode) == RADIO_MODE_FM;
+	}
+#endif
+	return sm->view.ch.mode == RADIO_MODE_FM;
+}
+
 // The 1750 Hz burst: on keys up (FM channel, the usual TX checks) if not transmitting yet
 static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms)
 {
@@ -10854,7 +10874,7 @@ static void tone_burst(radio_sm_t *sm, bool on, uint32_t max_ms, uint32_t now_ms
 		}
 		sm->burst_timed = sm->burst_held = sm->burst_key_owned = false;
 		sm->burst_ms = sm->burst_end_ms = 0;
-		if (sm->view.ch.mode != RADIO_MODE_FM || sm->hotspot || board.radio->tx_tone == NULL) {
+		if (!burst_channel_ok(sm) || sm->hotspot || board.radio->tx_tone == NULL) {
 			beep(sm, BEEP_ERROR);
 			return;
 		}
