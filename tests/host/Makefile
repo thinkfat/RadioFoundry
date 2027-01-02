@@ -2662,6 +2662,17 @@ run-hrc-lcdc: hrc7000LcdcTest
 	./hrc7000LcdcTest
 .PHONY: run-hrc-lcdc
 
+TESTS += hrc7000GlueLeaveTest
+# Leaving DMR while the modem task recovers a lost interrupt, on the real slot engine
+hrc7000GlueLeaveTest: hrc7000GlueLeaveTest.c hrc7000GlueHarness.h $(ROOT)/platform/hrc7000/dmr_glue.c $(HRC7)/hrc7000_cach.c \
+		$(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/call/dmr_lc.c $(CRC16) \
+		$(HRC7)/hrc7000_dmr.c $(CORE)/config.h $(wildcard $(HRC7)/*.h $(ROOT)/platform/hrc7000/*.h $(ROOT)/hal/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iwatchdog_stub -Wshadow -o $@ $(filter-out %/dmr_glue.c,$(filter %.c,$^))
+run: run-hrc-glueleave
+run-hrc-glueleave: hrc7000GlueLeaveTest
+	./hrc7000GlueLeaveTest
+.PHONY: run-hrc-glueleave
+
 TESTS += fmRxHooksTest
 # The FM receive readers' board hooks: a host stream runs the listen route but never the APRS set (the test includes
 # fm_rx_audio.c)
@@ -2681,6 +2692,17 @@ run: run-hrc-pcm
 run-hrc-pcm: hrc7000PcmTest
 	./hrc7000PcmTest
 .PHONY: run-hrc-pcm
+
+TESTS += hrc7000GlueTest
+# The modem glue's lock against a task that preempts it, on the real slot engine
+hrc7000GlueTest: hrc7000GlueTest.c hrc7000GlueHarness.h $(ROOT)/platform/hrc7000/dmr_glue.c $(HRC7)/hrc7000_cach.c \
+		$(HRC7)/hrc7000.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrSoftComb.c $(CORE)/dmr/call/dmr_lc.c $(CRC16) \
+		$(HRC7)/hrc7000_dmr.c $(CORE)/config.h $(wildcard $(HRC7)/*.h $(ROOT)/platform/hrc7000/*.h $(ROOT)/hal/*.h)
+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iwatchdog_stub -Wshadow -o $@ $(filter-out %/dmr_glue.c,$(filter %.c,$^))
+run: run-hrc-glue
+run-hrc-glue: hrc7000GlueTest
+	./hrc7000GlueTest
+.PHONY: run-hrc-glue
 
 # The theme interpreter alone (core/ui/theme/theme.c): a small test theme fitted by tools/theme.py, drawn with the real
 # fonts, each field in a color of its own so the test finds where it landed
