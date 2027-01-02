@@ -21,6 +21,8 @@ AGENTS.md the owner has uncommitted edits to it; fix after those land
 # Owned by the workflows work in this pull request: fix there.
 .github/ISSUE_TEMPLATE/radio_request.yml the request form's placeholder example
 tools/ci.sh usage examples and the per-board skip notes
+# Devel branch only, never for a pull request.
+.github/workflows/radio-build.yml builds the firmware of the owner's one radio
 
 # Per-radio tools: each reads one stock format or updater. To fold into a generic tool keyed by board.toml.
 tools/md380_migrate.py the TYT stock codeplug migration; to fold into codeplug_port.py with a board argument

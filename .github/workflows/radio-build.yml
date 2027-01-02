@@ -1,0 +1,73 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+#
+# The firmware running on the owner's radio, built on every push: one board, one variant, and the switches below on top.
+# On the devel branch only; not part of the project's CI (ci.yml). The run's artifact holds the install image
+# (stub/db25d_update.sh writes it) and the build log. No vocoder is built in: the repository has none.
+name: Radio build
+
+on:
+  push:
+    branches: ["**"]   # every branch that carries this file; no tags
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radio-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BOARD: db25d
+  VARIANT: amateur
+  OPTIONS: CONFIG_M17=y CONFIG_M17_VOICE=y CONFIG_M17_STATIC_CODEC=y CONFIG_DMR_TRUNK=n
+
+jobs:
+  firmware:
+    name: firmware for the radio
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
+        with:
+          submodules: false
+      - name: third_party submodules
+        run: tools/checkout-submodules.sh
+      - name: Toolchain (platform.toml [toolchain])
+        id: tc
+        uses: ./.github/actions/toolchain
+        with:
+          toolchain: csky
+      - name: Build, zero warnings, stack check
+        env:
+          RUN: ${{ steps.tc.outputs.run }}   # the csky-elf image's run.sh
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          # shellcheck disable=SC2086
+          if ! $RUN make -j4 BOARD="$BOARD" VARIANT="$VARIANT" BUILD=build/radio $OPTIONS all stack-check \
+              > build/radio.log 2>&1; then
+            grep -E 'warning:|error:|Error |overflowed' build/radio.log || tail -n 40 build/radio.log
+            exit 1
+          fi
+          if grep 'warning:' build/radio.log; then
+            echo "::error::the build has warnings"
+            exit 1
+          fi
+          {
+            echo "### $BOARD $VARIANT, $(git rev-parse --short=8 HEAD)"
+            echo "\`$OPTIONS\`"
+            echo '```'
+            grep '^image' build/radio.log
+            (cd build/radio && sha256sum "rfoundry_${BOARD}_install.bin")
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9   # v7.0.2
+        if: always()
+        with:
+          name: radio-${{ github.sha }}
+          path: |
+            build/radio/rfoundry_*_install.bin
+            build/radio.log
+          if-no-files-found: ignore
